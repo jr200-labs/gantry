@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.1](https://github.com/jr200-labs/gantry/compare/gantry-v0.2.0...gantry-v0.2.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **verifier:** upgrade Zod to 4.6.6 and regenerate the Helm schema ([56120d2](https://github.com/jr200-labs/gantry/commit/56120d22e6ef5ea5698c9c85392862ced63d9884))
+* **verifier:** upgrade Zod to 4.6.6 and regenerate the Helm schema ([d7594dd](https://github.com/jr200-labs/gantry/commit/d7594dd44d343fba8f5a94bb1f28edd2d009d554))
+
 ## 0.2.0 (2026-12-20)
 
 
