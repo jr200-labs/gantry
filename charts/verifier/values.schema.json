@@ -1,0 +1,321 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "profiles": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "$ref": "#/definitions/__schema0"
+          },
+          "namespace": {
+            "$ref": "#/definitions/__schema0"
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "verification": {
+            "type": "object",
+            "properties": {
+              "timeout": {
+                "default": "90s",
+                "type": "string",
+                "pattern": "^([1-9]|[1-9][0-9]|1[01][0-9]|120)s$"
+              },
+              "checks": {
+                "minItems": 1,
+                "maxItems": 16,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tcp": {
+                          "type": "object",
+                          "properties": {
+                            "port": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 65535
+                            }
+                          },
+                          "required": [
+                            "port"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "tcp"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "http": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "$ref": "#/definitions/__schema1"
+                            },
+                            "status": {
+                              "$ref": "#/definitions/__schema2"
+                            }
+                          },
+                          "required": [
+                            "path"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "http"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "json": {
+                          "$ref": "#/definitions/__schema3"
+                        }
+                      },
+                      "required": [
+                        "json"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "websocket": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "$ref": "#/definitions/__schema1"
+                            }
+                          },
+                          "required": [
+                            "path"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "websocket"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "browser": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "$ref": "#/definitions/__schema4"
+                            },
+                            "visible": {
+                              "$ref": "#/definitions/__schema5"
+                            },
+                            "session": {
+                              "$ref": "#/definitions/__schema6"
+                            }
+                          },
+                          "required": [
+                            "visible"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "browser"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "browserContinuity": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "$ref": "#/definitions/__schema4"
+                            },
+                            "visible": {
+                              "$ref": "#/definitions/__schema5"
+                            },
+                            "session": {
+                              "$ref": "#/definitions/__schema6"
+                            },
+                            "require": {
+                              "default": {
+                                "reconnect": false,
+                                "preservePage": true,
+                                "freshSession": true,
+                                "preserveSession": false
+                              },
+                              "type": "object",
+                              "properties": {
+                                "reconnect": {
+                                  "default": false,
+                                  "type": "boolean"
+                                },
+                                "preservePage": {
+                                  "default": true,
+                                  "type": "boolean"
+                                },
+                                "freshSession": {
+                                  "default": true,
+                                  "type": "boolean"
+                                },
+                                "preserveSession": {
+                                  "default": false,
+                                  "type": "boolean"
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "visible"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "browserContinuity"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "checks"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "name",
+          "namespace",
+          "url",
+          "verification"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "profiles"
+  ],
+  "definitions": {
+    "__schema0": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,39}$"
+    },
+    "__schema1": {
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^\\/([a-zA-Z0-9_.~-][a-zA-Z0-9_.~/-]*)?$"
+    },
+    "__schema2": {
+      "default": 200,
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 599
+    },
+    "__schema3": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/definitions/__schema1"
+        },
+        "status": {
+          "$ref": "#/definitions/__schema2"
+        },
+        "field": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]+(\\.[a-zA-Z0-9_-]+)*$"
+        },
+        "equals": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "field",
+        "equals"
+      ],
+      "additionalProperties": false
+    },
+    "__schema4": {
+      "default": "/",
+      "allOf": [
+        {
+          "$ref": "#/definitions/__schema1"
+        }
+      ]
+    },
+    "__schema5": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "selector": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "required": [
+            "selector"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "buttonPrefix": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "buttonPrefix"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "__schema6": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/__schema3"
+        }
+      ]
+    }
+  }
+}

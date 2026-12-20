@@ -1,0 +1,11 @@
+image: ""
+enabled: false
+imagePullSecrets: []
+targets: []
+requester: {}
+cluster:
+  enabled: false
+  secretsRoot: secrets
+  bootstrap: {}
+discovery: false
+excludedNamespaces: [kube-system, delivery-system]

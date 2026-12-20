@@ -1,0 +1,137 @@
+import type { Target, State, Attempt, Deployment } from "./types.js";
+import { request } from "node:https";
+import { readFileSync } from "node:fs";
+
+export function authorized(path: string, cert: { subjectaltname?: string }) {
+  const [, ns, name] = path.split("/");
+  return (
+    cert?.subjectaltname === "DNS:" + name + "-delivery-check." + ns + ".svc"
+  );
+}
+
+export function ready(deployment: Deployment, name: string, digest: string) {
+  const { metadata, spec, status } = deployment;
+  const matches = spec.template.spec.containers.filter((c) => c.name === name);
+  return (
+    matches.length === 1 &&
+    matches[0].image.endsWith("@" + digest) &&
+    Number.isSafeInteger(metadata.generation) &&
+    metadata.generation === status?.observedGeneration &&
+    spec.replicas === 1 &&
+    status.updatedReplicas === 1 &&
+    status.readyReplicas === 1 &&
+    status.availableReplicas === 1 &&
+    status.replicas === 1 &&
+    !metadata.deletionTimestamp
+  );
+}
+
+export function inspectDeployment(
+  target: Target,
+  digest?: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const read = (name: string) =>
+    readFileSync("/var/run/secrets/kubernetes.io/serviceaccount/" + name);
+  return new Promise((resolve, reject) => {
+    request(
+      "https://kubernetes.default.svc/apis/apps/v1/namespaces/" +
+        target.namespace +
+        "/deployments/" +
+        target.name,
+      {
+        signal: AbortSignal.any([
+          AbortSignal.timeout(8000),
+          ...(signal ? [signal] : []),
+        ]),
+        ca: read("ca.crt"),
+        headers: { Authorization: "Bearer " + read("token").toString().trim() },
+      },
+      (res) => {
+        let data = "";
+        res.on("data", (part) => {
+          data += part;
+        });
+        res.on("error", reject);
+        res.on("end", () => {
+          try {
+            const deployment: Deployment = JSON.parse(data);
+            if (
+              res.statusCode !== 200 ||
+              (digest && !ready(deployment, target.name, digest))
+            )
+              throw Error("candidate unavailable");
+            const matches = deployment.spec.template.spec.containers.filter(
+              (c) => c.name === target.name,
+            );
+            if (matches.length !== 1 || !matches[0].image)
+              throw Error("missing image");
+            resolve(matches[0].image);
+          } catch (e) {
+            reject(e);
+          }
+        });
+      },
+    )
+      .on("error", reject)
+      .end();
+  });
+}
+
+export function validate(body: unknown, prior?: State) {
+  if (!body || typeof body !== "object") return 400;
+  const { step, revision, candidate } = body as Partial<Attempt>;
+  if (
+    typeof revision !== "number" ||
+    typeof step !== "string" ||
+    !Number.isSafeInteger(revision) ||
+    revision < 1 ||
+    typeof candidate !== "string" ||
+    !/^sha256:[a-f0-9]{64}$/.test(candidate) ||
+    !["arm", "verify", "restore"].includes(step)
+  )
+    return 400;
+  if (step === "restore")
+    return prior?.previous?.endsWith("@" + candidate) &&
+      revision < prior.revision
+      ? 0
+      : 409;
+  const same = prior?.revision === revision && prior.candidate === candidate;
+  if (
+    prior &&
+    (prior.revision > revision || (prior.revision === revision && !same))
+  )
+    return 409;
+  if (step === "arm" && revision === 1) return 409;
+  if (step === "verify" && revision !== 1 && !same) return 409;
+  if (same && step === "arm") return prior.done ? 409 : 204;
+  return 0;
+}
+
+// Repair exceptions are mounted independently by the release authority.
+// A request body cannot supply or extend one.
+export function repairAllowed(
+  grant: Attempt & {
+    approval: string;
+    previous: string;
+    issuedAt: string;
+    expiresAt: string;
+  },
+  attempt: Attempt,
+  previous: string | undefined,
+  now = Date.now(),
+) {
+  if (
+    !grant ||
+    !previous ||
+    grant.previous !== previous ||
+    grant.revision !== attempt.revision ||
+    grant.candidate !== attempt.candidate ||
+    typeof grant.approval !== "string" ||
+    !grant.approval.trim()
+  )
+    return false;
+  const issued = Date.parse(grant.issuedAt),
+    expires = Date.parse(grant.expiresAt);
+  return issued <= now && now < expires && expires - issued <= 30 * 60 * 1000;
+}

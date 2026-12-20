@@ -1,0 +1,61 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels: &labels
+    app.kubernetes.io/name: {{ .Release.Name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    gantry.jr200-labs.github.io/profile: {{ .Values.profile }}
+spec:
+  replicas: {{ .Values.replicas }}
+  strategy:
+    {{- include "delivery.strategy" .Values | nindent 4 }}
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}}
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      serviceAccountName: {{ .Values.serviceAccount }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ .Values.graceSeconds }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      {{- with .Values.sidecars }}
+      initContainers:
+        {{- range . }}
+        - {{ mergeOverwrite (deepCopy .) (dict "restartPolicy" "Always") | toYaml | nindent 10 | trim }}
+        {{- end }}
+      {{- end }}
+      volumes: {{ .Values.volumes | toJson }}
+      containers:
+        - name: {{ .Release.Name }}
+          image: {{ .Values.image | quote }}
+          ports: [{name: http, containerPort: {{ .Values.port }}}]
+          env: {{ .Values.env | toJson }}
+          volumeMounts: {{ .Values.volumeMounts | toJson }}
+          resources: {{ .Values.resources | toJson }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          startupProbe:
+            httpGet: {path: /startupz, port: http}
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 2
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  selector: {app.kubernetes.io/instance: {{ .Release.Name }}}
+  ports: [{name: http, port: {{ .Values.port }}, targetPort: http}]

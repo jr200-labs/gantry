@@ -1,0 +1,68 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+
+DEPS = [
+    "@crates//:bytes",
+    "@crates//:chrono",
+    "@crates//:flate2",
+    "@crates//:getrandom",
+    "@crates//:http-body-util",
+    "@crates//:hyper",
+    "@crates//:hyper-util",
+    "@crates//:reqwest",
+    "@crates//:serde",
+    "@crates//:serde_json",
+    "@crates//:serde_yaml_ng",
+    "@crates//:sha2",
+    "@crates//:tar",
+    "@crates//:thiserror",
+    "@crates//:tokio",
+    "@crates//:tokio-util",
+    "@crates//:tracing",
+    "@crates//:tracing-subscriber",
+    "@crates//:zeroize",
+]
+
+BIN_SRCS = [
+    "src/config.rs",
+    "src/lease.rs",
+    "src/main.rs",
+    "src/web.rs",
+]
+
+rust_library(
+    name = "gantry-lib",
+    srcs = glob(["src/**/*.rs"], exclude = BIN_SRCS),
+    crate_name = "gantry",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    deps = DEPS,
+)
+
+rust_binary(
+    name = "gantry",
+    srcs = BIN_SRCS,
+    crate_root = "src/main.rs",
+    edition = "2024",
+    deps = [":gantry-lib"] + DEPS,
+)
+
+rust_test(
+    name = "library-tests",
+    size = "small",
+    crate = ":gantry-lib",
+)
+
+rust_test(
+    name = "controller-tests",
+    size = "small",
+    crate = ":gantry",
+    deps = ["@crates//:tempfile"],
+)
+
+rust_test(
+    name = "provider-tests",
+    size = "small",
+    srcs = ["tests/provider.rs"],
+    edition = "2024",
+    deps = [":gantry-lib"] + DEPS,
+)

@@ -1,0 +1,5 @@
+build --lockfile_mode=error
+build --incompatible_strict_action_env
+
+build:dev --jobs=2
+build:dev --remote_download_outputs=toplevel

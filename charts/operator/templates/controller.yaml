@@ -1,0 +1,162 @@
+{{- if not (regexMatch "^[^ ]+@sha256:[a-f0-9]{64}$" .Values.image) }}{{ fail "pin the operator image by digest" }}{{ end }}
+{{- $managed := list }}
+{{- range .Values.targets }}
+{{- $ns := .namespace }}
+{{- $policies := .policies | default dict }}
+{{- range .releases }}
+{{- $managed = append $managed (list $ns . (index $policies . | default "")) }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gantry
+---
+apiVersion: coordination.k8s.io/v1
+kind: Lease
+metadata:
+  name: gantry
+spec: {}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gantry-lease
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    resourceNames: [gantry]
+    verbs: [get, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gantry-lease
+subjects:
+  - {kind: ServiceAccount, name: gantry, namespace: {{ .Release.Namespace }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: gantry-lease}
+{{- if .Values.cluster.enabled }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: gantry-cluster}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: gantry-cluster-lease}
+subjects:
+  - {kind: ServiceAccount, name: gantry-cluster, namespace: {{ .Release.Namespace }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: gantry-lease}
+{{- end }}
+{{- range $role := ternary (list "application" "cluster") (list "application") .Values.cluster.enabled }}
+{{- $name := ternary "gantry-cluster" "gantry" (eq $role "cluster") }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: {{ ternary 1 0 $.Values.enabled }}
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: {{ $name }}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: {{ $name }}}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "8080", prometheus.io/job: {{ $name }}}
+    spec:
+      serviceAccountName: {{ $name }}
+      imagePullSecrets: {{ $.Values.imagePullSecrets | toJson }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: operator
+          image: {{ $.Values.image | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: GANTRY_SECRETS_ROOT, value: {{ $.Values.cluster.secretsRoot | quote }}}
+            - name: DELIVERY_MANAGED
+              value: {{ $managed | toJson | quote }}
+            - {name: DELIVERY_ROLE, value: {{ $role }}}
+            - {name: POD_UID, valueFrom: {fieldRef: {fieldPath: metadata.uid}}}
+            - {name: POD_NAMESPACE, valueFrom: {fieldRef: {fieldPath: metadata.namespace}}}
+          ports: [{name: http, containerPort: 8080}]
+          startupProbe: {httpGet: {path: /livez, port: http}, periodSeconds: 3, failureThreshold: 30}
+          readinessProbe: {httpGet: {path: /readyz, port: http}}
+          livenessProbe: {httpGet: {path: /livez, port: http}}
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {memory: 256Mi}
+{{- end }}
+{{- if .Values.enabled }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: gantry-reader
+rules:
+  - apiGroups: [gantry.jr200-labs.github.io]
+    resources: [deliveryruns]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: gantry-reader
+subjects:
+  - {kind: ServiceAccount, name: gantry, namespace: {{ .Release.Namespace }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: gantry-reader}
+{{- range .Values.targets }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: delivery-evidence
+  namespace: {{ .namespace }}
+  annotations: {helm.sh/resource-policy: keep}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gantry
+  namespace: {{ .namespace }}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [delivery-evidence]
+    verbs: [update]
+  - apiGroups: [gantry.jr200-labs.github.io]
+    resources: [deliveryruns]
+    verbs: [get, delete]
+  - apiGroups: [gantry.jr200-labs.github.io]
+    resources: [deliveryruns/status]
+    verbs: [get, update]
+  - apiGroups: [helm.toolkit.fluxcd.io]
+    resources: [helmreleases]
+    resourceNames: {{ required "explicit release allowlist required" .releases | toJson }}
+    verbs: [get, patch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [get, list]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gantry
+  namespace: {{ .namespace }}
+subjects:
+  - {kind: ServiceAccount, name: gantry, namespace: {{ $.Release.Namespace }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: gantry}
+{{- end }}
+{{- end }}

@@ -1,0 +1,140 @@
+{{- if .Values.enabled }}
+{{- $ns := required "requester namespace required" .Values.requester.namespace }}
+{{- $sa := required "requester account required" .Values.requester.name }}
+{{- $targets := required "explicit targets required" .Values.targets }}
+{{- $allowed := list }}
+{{- range $targets }}
+{{- $namespace := .namespace }}
+{{- range .releases }}
+{{- $allowed = append $allowed (printf "%s/%s" $namespace .) }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: delivery-requester, namespace: {{ .namespace }}}
+rules:
+  - apiGroups: [gantry.jr200-labs.github.io]
+    resources: [deliveryruns]
+    verbs: [create, get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: delivery-requester, namespace: {{ .namespace }}}
+subjects:
+  - {kind: ServiceAccount, name: {{ $sa }}, namespace: {{ $ns }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: delivery-requester}
+{{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: delivery-requests}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [gantry.jr200-labs.github.io]
+        apiVersions: ["*"]
+        operations: [CREATE]
+        resources: [deliveryruns]
+  validations:
+    - expression: >-
+        request.userInfo.username == 'system:serviceaccount:{{ $ns }}:{{ $sa }}'
+      message: Only the configured requester can create a run
+    - expression: >-
+        {{- if .Values.cluster.enabled }}
+        (object.spec.target.driver == 'flux-cluster' && request.namespace == 'agents' &&
+        object.spec.target.namespace == 'agents' && object.spec.target.resource.namespace == 'agents' &&
+        object.spec.target.resource.kind == 'ConfigMap' && object.spec.target.resource.apiVersion == 'v1' &&
+        object.spec.target.resource.name == 'gantry-cluster-rollout') ||
+        {{- end }}
+        object.spec.target.driver == 'flux' &&
+        object.spec.target.namespace == request.namespace &&
+        {{- if .Values.discovery }}
+        !(request.namespace in {{ .Values.excludedNamespaces | toJson }}) &&
+        !(object.spec.target.resource.namespace in {{ .Values.excludedNamespaces | toJson }}) &&
+        ((object.spec.target.resource.kind == 'HelmRelease' && object.spec.target.resource.apiVersion == 'helm.toolkit.fluxcd.io/v2' &&
+        object.spec.target.resource.namespace == request.namespace) ||
+        (object.spec.target.resource.kind == 'Kustomization' && object.spec.target.resource.apiVersion == 'kustomize.toolkit.fluxcd.io/v1'))
+        {{- else }}
+        object.spec.target.resource.namespace == request.namespace &&
+        object.spec.target.resource.kind == 'HelmRelease' &&
+        object.spec.target.resource.apiVersion == 'helm.toolkit.fluxcd.io/v2' &&
+        (request.namespace + '/' + object.spec.target.resource.name) in {{ $allowed | toJson }}
+        {{- end }}
+      message: Release outside the authorized delivery scope
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: delivery-flux}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [helm.toolkit.fluxcd.io, kustomize.toolkit.fluxcd.io, source.toolkit.fluxcd.io]
+        apiVersions: ["*"]
+        operations: [UPDATE]
+        resources: [helmreleases, kustomizations, gitrepositories, ocirepositories, helmrepositories, helmcharts, buckets]
+  matchConditions:
+    - name: operator
+      expression: >-
+        request.userInfo.username in ['system:serviceaccount:{{ .Release.Namespace }}:gantry', 'system:serviceaccount:{{ .Release.Namespace }}:gantry-cluster']
+  variables:
+    - name: allowed
+      expression: >-
+        ['reconcile.fluxcd.io/requestedAt','reconcile.fluxcd.io/resetAt'] +
+        (request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:gantry-cluster' ?
+        ['gantry.jr200-labs.github.io/cluster-rollout','gantry.jr200-labs.github.io/cluster-reset','gantry.jr200-labs.github.io/cluster-bootstrap'] :
+        ['gantry.jr200-labs.github.io/delivery-run'])
+    - name: before
+      expression: "has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}"
+    - name: after
+      expression: "has(object.metadata.annotations) ? object.metadata.annotations : {}"
+  validations:
+    - expression: >-
+        !(request.namespace in {{ .Values.excludedNamespaces | toJson }}) &&
+        (!has(oldObject.metadata.labels) || !('gantry.jr200-labs.github.io/rollout' in oldObject.metadata.labels) || oldObject.metadata.labels['gantry.jr200-labs.github.io/rollout'] != 'disabled') &&
+        (object.spec == oldObject.spec
+        {{- if .Values.cluster.enabled }}
+        || (request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:gantry-cluster' &&
+        request.resource.resource == 'kustomizations' && request.namespace == 'flux-system' &&
+        request.name in ['services',{{ .Values.cluster.secretsRoot | toJson }}])
+        {{- end }}
+        ) &&
+        {{- range $field := list "labels" "finalizers" "ownerReferences" }}
+        has(object.metadata.{{ $field }}) == has(oldObject.metadata.{{ $field }}) &&
+        (!has(object.metadata.{{ $field }}) || object.metadata.{{ $field }} == oldObject.metadata.{{ $field }}) &&
+        {{- end }}
+        variables.before.all(k, k in variables.after && (k in variables.allowed || variables.before[k] == variables.after[k])) &&
+        variables.after.all(k, k in variables.before || k in variables.allowed)
+      message: Only reconciliation annotations may change
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: delivery-ownership}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [gantry.jr200-labs.github.io]
+        apiVersions: ["*"]
+        operations: [UPDATE, DELETE]
+        resources: [deliveryruns/status, deliveryruns]
+  matchConditions:
+    - name: controllers
+      expression: >-
+        request.userInfo.username in ['system:serviceaccount:{{ .Release.Namespace }}:gantry','system:serviceaccount:{{ .Release.Namespace }}:gantry-cluster']
+  validations:
+    - expression: >-
+        (oldObject.spec.target.driver == 'flux-cluster') ==
+        (request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:gantry-cluster')
+      message: Only the owning controller may update status or expire a run
+{{- range $policy := list "delivery-requests" "delivery-flux" "delivery-ownership" }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: {{ $policy }}}
+spec:
+  policyName: {{ $policy }}
+  validationActions: [Deny]
+{{- end }}
+{{- end }}
