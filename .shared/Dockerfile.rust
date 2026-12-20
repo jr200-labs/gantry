@@ -1,0 +1,26 @@
+# syntax=docker/dockerfile:1
+# The consumer supplies its toolchain and the exact tracked inputs for this build.
+FROM gat-rust-inputs AS compile
+WORKDIR /src
+ARG GAT_BAZEL_TEST_TARGETS
+ARG GAT_BAZEL_CLIPPY
+ARG GAT_BAZEL_CI_ARTIFACTS
+ARG GAT_BAZEL_DISK_CACHE
+RUN --mount=type=cache,id=gat-bazel-disk-v1,target=/var/cache/gat-bazel \
+    --mount=type=cache,id=gat-bazel-downloads-v1,target=/var/cache/gat-downloads \
+    --mount=type=secret,id=gat_bazel_cache_rc \
+    --mount=type=secret,id=gat_bazel_cache_ca,target=/etc/bazel-cache/ca.crt \
+    if [ -d /opt/gat/toolchain-cache ]; then \
+      cmp .bazelversion /opt/gat/rust-builder/.bazelversion && \
+      cmp .bazel-checksums /opt/gat/rust-builder/.bazel-checksums && \
+      cmp .shared/rust-toolchain.MODULE.bazel /opt/gat/rust-builder/.shared/rust-toolchain.MODULE.bazel && \
+      rsync -a --ignore-existing /opt/gat/toolchain-cache/ /var/cache/gat-downloads/ || exit 1; \
+    fi; \
+    GAT_BAZEL_REPOSITORY_CACHE=/var/cache/gat-downloads bash .shared/build-bazel-release.sh /out
+
+FROM gat-compiled AS unit
+COPY .shared/run-rust-tests.py /run-rust-tests.py
+RUN --network=none python3 /run-rust-tests.py /tmp/rust-events.json
+
+FROM scratch AS bundle
+COPY --from=gat-compiled /out/ /out/

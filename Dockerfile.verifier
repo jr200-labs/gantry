@@ -1,0 +1,20 @@
+# syntax=docker/dockerfile:1
+FROM mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579 AS browser
+WORKDIR /app
+FROM browser AS build
+COPY verifier/package*.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY verifier/*.ts verifier/*.mjs verifier/tsconfig.json ./
+COPY charts/verifier/values.schema.json /charts/verifier/values.schema.json
+RUN --network=none npm test && npm prune --offline --omit=dev --no-audit --no-fund
+
+FROM browser AS ci-runtime-tests
+COPY --from=build /app/package.json ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+ENV HOME=/tmp
+USER 10001:10001
+ENTRYPOINT ["node","dist/server.js"]
+
+FROM ci-runtime-tests AS runtime
+RUN --network=none node --input-type=module -e "import {chromium} from 'playwright-core'; import './dist/server.js'; const browser=await chromium.launch(); await browser.close()"

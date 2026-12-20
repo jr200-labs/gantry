@@ -1,0 +1,102 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: deliveryruns.gantry.jr200-labs.github.io
+spec:
+  group: gantry.jr200-labs.github.io
+  scope: Namespaced
+  names:
+    plural: deliveryruns
+    singular: deliveryrun
+    kind: DeliveryRun
+    shortNames: [dr]
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Phase
+          type: string
+          jsonPath: .status.phase
+        - name: Target
+          type: string
+          jsonPath: .spec.target.name
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [requestID, originDigest, target, approvedAt, expiresAt, approvalDigest]
+              x-kubernetes-validations:
+                - rule: self == oldSelf
+                  message: Delivery Run specifications are immutable
+                - rule: self.expiresAt > self.approvedAt
+                  message: Approval must expire after it is issued
+              properties:
+                originDigest: {type: string, pattern: '^sha256:[a-f0-9]{64}$'}
+                requestID: {type: string, minLength: 1, maxLength: 128}
+                target:
+                  type: object
+                  required: [name, namespace, uid, generation, driver, resource]
+                  properties:
+                    name: {type: string, minLength: 1}
+                    namespace: {type: string, minLength: 1}
+                    uid: {type: string, minLength: 1}
+                    generation: {type: integer, format: int64, minimum: 1}
+                    driver: {type: string, enum: [flux, flux-cluster]}
+                    resource:
+                      type: object
+                      required: [apiVersion, kind, namespace, name]
+                      properties:
+                        apiVersion: {type: string, minLength: 1}
+                        kind: {type: string, minLength: 1}
+                        namespace: {type: string, minLength: 1}
+                        name: {type: string, minLength: 1}
+                    dependencies:
+                      type: array
+                      maxItems: 256
+                      items:
+                        type: object
+                        required: [apiVersion, kind, namespace, name]
+                        properties:
+                          apiVersion: {type: string}
+                          kind: {type: string}
+                          namespace: {type: string}
+                          name: {type: string}
+                    driverConfig:
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                    verify:
+                      type: array
+                      maxItems: 20
+                      items:
+                        type: object
+                        required: [apiVersion, kind, namespace, name]
+                        properties:
+                          apiVersion: {type: string}
+                          kind: {type: string}
+                          namespace: {type: string}
+                          name: {type: string}
+                          mode: {type: string, enum: [Complete]}
+                    applicationVerification:
+                      type: object
+                      required: [verifier]
+                      properties:
+                        verifier: {type: string, minLength: 1, maxLength: 64}
+                        observationWindow: {type: string, pattern: '^[0-9]+(ms|s|m|h)$'}
+                        data:
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                approvedAt: {type: string, format: date-time}
+                expiresAt: {type: string, format: date-time}
+                approvalDigest: {type: string, pattern: '^sha256:[a-f0-9]{64}$'}
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true

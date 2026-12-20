@@ -1,0 +1,11 @@
+image: ""
+profile: rolling
+replicas: 2
+port: 8080
+graceSeconds: 30
+serviceAccount: default
+env: []
+volumes: []
+volumeMounts: []
+sidecars: []
+resources: {}

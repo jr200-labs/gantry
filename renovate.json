@@ -1,0 +1,28 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>jr200-labs/github-action-templates"
+  ],
+  "packageRules": [
+    {
+      "description": "Refresh pinned Bazel binaries and the Bzlmod lockfile together.",
+      "matchManagers": [
+        "bazelisk"
+      ],
+      "matchPackageNames": [
+        "bazelbuild/bazel"
+      ],
+      "groupName": "Bazel",
+      "postUpgradeTasks": {
+        "commands": [
+          "./.renovate/update-bazel.py"
+        ],
+        "fileFilters": [
+          ".bazel-checksums",
+          "MODULE.bazel.lock"
+        ],
+        "executionMode": "branch"
+      }
+    }
+  ]
+}

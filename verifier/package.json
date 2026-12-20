@@ -1,0 +1,19 @@
+{
+  "name": "gantry-verifier",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node schema.mjs && node --test *.test.mjs",
+    "schema": "npm run build && node schema.mjs --write"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.1",
+    "zod": "4.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "22.18.0",
+    "prettier": "3.6.2",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,49 @@
+{{- if and .Values.enabled .Values.discovery }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: delivery-discovery}
+rules:
+  - apiGroups: [gantry.jr200-labs.github.io]
+    resources: [deliveryruns]
+    verbs: [get, delete]
+  - apiGroups: [gantry.jr200-labs.github.io]
+    resources: [deliveryruns/status]
+    verbs: [get, update]
+  - apiGroups: [helm.toolkit.fluxcd.io]
+    resources: [helmreleases]
+    verbs: [get, patch]
+  - apiGroups: [kustomize.toolkit.fluxcd.io]
+    resources: [kustomizations]
+    verbs: [get, patch]
+  - apiGroups: [apps]
+    resources: [deployments, daemonsets, statefulsets]
+    verbs: [get, list]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: delivery-discovery}
+subjects:
+  - {kind: ServiceAccount, name: gantry, namespace: {{ .Release.Namespace }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: delivery-discovery}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: delivery-submit}
+rules:
+  - apiGroups: [gantry.jr200-labs.github.io]
+    resources: [deliveryruns]
+    verbs: [create, get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: delivery-submit}
+subjects:
+  - {kind: ServiceAccount, name: {{ .Values.requester.name }}, namespace: {{ .Values.requester.namespace }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: delivery-submit}
+{{- end }}

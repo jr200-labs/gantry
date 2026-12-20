@@ -1,0 +1,8 @@
+profile: rolling
+replicas: 2
+port: 8080
+serviceAccount: default
+graceSeconds: 45
+resources:
+  requests: {cpu: 50m, memory: 64Mi}
+  limits: {memory: 256Mi}

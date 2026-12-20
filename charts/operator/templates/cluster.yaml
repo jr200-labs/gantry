@@ -1,0 +1,89 @@
+{{- if and .Values.enabled .Values.cluster.enabled }}
+{{- if or (gt (len .Values.cluster.secretsRoot) 63) (eq .Values.cluster.secretsRoot "services") (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" .Values.cluster.secretsRoot)) }}
+{{- fail "cluster.secretsRoot must be a distinct DNS label" }}
+{{- end }}
+{{- $subject := dict "kind" "ServiceAccount" "name" "gantry-cluster" "namespace" .Release.Namespace }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: gantry-cluster}
+rules:
+  - apiGroups: [gantry.jr200-labs.github.io]
+    resources: [deliveryruns]
+    verbs: [list]
+  - apiGroups: [source.toolkit.fluxcd.io]
+    resources: [gitrepositories, ocirepositories, helmrepositories, buckets, helmcharts]
+    verbs: [get, list, patch]
+  - apiGroups: [helm.toolkit.fluxcd.io]
+    resources: [helmreleases]
+    verbs: [get, list, patch]
+  - apiGroups: [kustomize.toolkit.fluxcd.io]
+    resources: [kustomizations]
+    verbs: [get, list, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: gantry-cluster}
+subjects: [{{ $subject | toJson }}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: gantry-cluster}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: gantry-cluster, namespace: agents}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [gantry-cluster-rollout]
+    verbs: [get]
+  - apiGroups: [gantry.jr200-labs.github.io]
+    resources: [deliveryruns]
+    verbs: [get, delete]
+  - apiGroups: [gantry.jr200-labs.github.io]
+    resources: [deliveryruns/status]
+    verbs: [get, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: gantry-cluster, namespace: flux-system}
+rules:
+  - apiGroups: [kustomize.toolkit.fluxcd.io]
+    resources: [kustomizations]
+    verbs: [create]
+{{- range $ns := list "agents" "flux-system" }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: gantry-cluster, namespace: {{ $ns }}}
+subjects: [{{ $subject | toJson }}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: gantry-cluster}
+{{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: delivery-bootstrap}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [kustomize.toolkit.fluxcd.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [kustomizations]
+  matchConditions:
+    - name: executor
+      expression: >-
+        request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:gantry-cluster'
+  validations:
+    - expression: >-
+        (request.operation == 'UPDATE' && object.spec == oldObject.spec) ||
+        (request.namespace == 'flux-system' &&
+        ((object.metadata.name == 'services' && {{ include "delivery.bootstrapMatch" (required "services spec" .Values.cluster.bootstrap.services) }}) ||
+        (object.metadata.name == {{ .Values.cluster.secretsRoot | toJson }} && {{ include "delivery.bootstrapMatch" (required "secrets spec" (index .Values.cluster.bootstrap .Values.cluster.secretsRoot)) }})))
+      message: Bootstrap must match a reviewed Git source specification
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: delivery-bootstrap}
+spec:
+  policyName: delivery-bootstrap
+  validationActions: [Deny]
+{{- end }}

@@ -1,0 +1,4 @@
+apiVersion: v2
+name: gantry-verifier
+version: 0.1.0
+description: Independent release verification with per-target client identities

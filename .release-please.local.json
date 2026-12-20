@@ -1,0 +1,11 @@
+{
+  "release-type": "simple",
+  "packages": {
+    ".": {
+      "component": "gantry",
+      "package-name": "gantry",
+      "include-component-in-tag": true
+    }
+  },
+  "initial-version": "0.2.0"
+}

@@ -1,0 +1,8 @@
+ref: shared-v0.1.157
+workflows:
+  - hygiene
+  - rust
+  - docker-ci
+  - release
+  - docker
+  - rust-release-image

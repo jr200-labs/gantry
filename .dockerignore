@@ -1,0 +1,5 @@
+.git
+target
+bazel-*
+verifier/node_modules
+verifier/dist

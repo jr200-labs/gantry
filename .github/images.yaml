@@ -1,0 +1,13 @@
+ci-cache: false
+ci-managed-buildkit: false
+images:
+  - name: gantry
+    component: gantry
+    dockerfile: Dockerfile
+    context: .
+    success-tag-prefix: gantry-image
+  - name: gantry-verifier
+    component: gantry
+    dockerfile: Dockerfile.verifier
+    context: .
+    success-tag-prefix: gantry-verifier-image

@@ -1,0 +1,161 @@
+{{- if not (regexMatch "^[^ ]+@sha256:[a-f0-9]{64}$" .Values.image) }}{{ fail "pin verifier image by digest" }}{{ end }}
+{{- if not .Values.profiles }}{{ fail "profiles required" }}{{ end }}
+{{- $policy := printf "delivery-profiles-%s" (.Values.profiles | toJson | sha256sum | trunc 20) }}
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: {{ $policy }}, namespace: {{ .Release.Namespace }}}
+immutable: true
+data:
+  profiles.json: {{ .Values.profiles | toJson | quote }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: delivery-verifier, namespace: {{ .Release.Namespace }}}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: delivery-verifier, namespace: {{ .Release.Namespace }}}
+spec:
+  secretName: delivery-verifier-tls
+  dnsNames: [delivery-verifier.{{ .Release.Namespace }}.svc]
+  issuerRef: {kind: ClusterIssuer, name: {{ required "issuer required" .Values.issuer | quote }}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: delivery-verifier, namespace: {{ .Release.Namespace }}}
+spec:
+  selector: {app: delivery-verifier}
+  ports: [{name: https, port: 8443}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: delivery-verifier, namespace: {{ .Release.Namespace }}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: delivery-verifier}
+  template:
+    metadata:
+      labels: {app: delivery-verifier}
+    spec:
+      serviceAccountName: delivery-verifier
+      imagePullSecrets: {{ .Values.imagePullSecrets | toJson }}
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: verifier
+          image: {{ .Values.image | quote }}
+          env:
+            - name: DELIVERY_PROFILES
+              valueFrom:
+                configMapKeyRef: {name: {{ $policy }}, key: profiles.json}
+            - {name: HOME, value: /tmp}
+          readinessProbe: {tcpSocket: {port: 8443}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          volumeMounts:
+            - {name: credentials, mountPath: /credentials, readOnly: true}
+            - {name: repair, mountPath: /repair, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: repair
+          configMap: {name: delivery-repair, optional: true}
+        - {name: tmp, emptyDir: {sizeLimit: 512Mi}}
+        - name: credentials
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: delivery-verifier-tls
+                  items: [{key: tls.key, path: tls.key}, {key: tls.crt, path: tls.crt}, {key: ca.crt, path: ca.crt}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: delivery-verifier, namespace: {{ .Release.Namespace }}}
+spec:
+  podSelector: {matchLabels: {app: delivery-verifier}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- range .Values.profiles }}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .namespace | quote }}}}
+          podSelector: {matchLabels: {gantry.jr200-labs.github.io/check: {{ .name | quote }}}}
+        {{- end }}
+      ports: [{port: 8443, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: delivery-verifier-out, namespace: {{ .Release.Namespace }}}
+spec:
+  podSelector: {matchLabels: {app: delivery-verifier}}
+  policyTypes: [Egress]
+  egress:
+    - ports: [{port: 53, protocol: TCP}, {port: 53, protocol: UDP}]
+    - ports: [{port: 443, protocol: TCP}, {port: 6443, protocol: TCP}]
+    {{- range .Values.profiles }}
+    {{- if hasPrefix "http://" .url }}
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .namespace | quote }}}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: {{ .name | quote }}}}
+      ports: [{port: {{ required "service port required" (regexFind "[0-9]+$" (urlParse .url).host) }}, protocol: TCP}]
+    {{- end }}
+    {{- end }}
+{{- $seen := dict }}
+{{- range .Values.profiles }}
+{{- if or (hasKey $seen .name) (not (regexMatch "^[a-z][a-z0-9-]{0,39}$" .name)) (not (regexMatch "^[a-z][a-z0-9-]{0,39}$" .namespace)) }}{{ fail "invalid or repeated profile" }}{{ end }}
+{{- $_ := set $seen .name true }}
+{{- $internal := hasPrefix "http://" .url }}
+{{- $port := regexFind "[0-9]+$" .url | int }}
+{{- if $internal }}
+{{- if or (lt $port 1) (gt $port 65535) (ne .url (printf "http://%s.%s.svc:%d" .name .namespace $port)) }}{{ fail "expected the named service and port" }}{{ end }}
+{{- else if not (regexMatch "^https://[^/@:?# ]+$" .url) }}{{ fail "expected an HTTPS origin" }}{{ end }}
+{{- $held := false }}
+{{- range .verification.checks }}
+{{- if and .tcp (or (not $internal) (ne (.tcp.port | int) $port)) }}{{ fail "TCP must use the service port" }}{{ end }}
+{{- if and $internal (or .browser .browserContinuity) }}{{ fail "browser requires HTTPS" }}{{ end }}
+{{- with .browserContinuity }}
+{{- if or $held (and .require .require.preserveSession (not .session)) }}{{ fail "invalid continuity contract" }}{{ end }}
+{{- $held = true }}
+{{- end }}
+{{- end }}
+{{- $secret := printf "%s-delivery-check" .name }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: {{ $secret }}, namespace: {{ .namespace }}}
+spec:
+  secretName: {{ $secret }}
+  dnsNames: [{{ $secret }}.{{ .namespace }}.svc]
+  issuerRef: {kind: ClusterIssuer, name: {{ $.Values.issuer | quote }}}
+  usages: ["client auth", "digital signature"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: {{ $secret }}, namespace: {{ .namespace }}}
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [{{ .name | quote }}]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: {{ $secret }}, namespace: {{ .namespace }}}
+subjects: [{kind: ServiceAccount, name: delivery-verifier, namespace: {{ $.Release.Namespace }}}]
+roleRef: {kind: Role, name: {{ $secret }}, apiGroup: rbac.authorization.k8s.io}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: {{ $secret }}, namespace: {{ .namespace }}}
+spec:
+  podSelector: {matchLabels: {gantry.jr200-labs.github.io/check: {{ .name | quote }}}}
+  policyTypes: [Egress]
+  egress:
+    - ports: [{port: 53, protocol: TCP}, {port: 53, protocol: UDP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ $.Release.Namespace }}}}
+          podSelector: {matchLabels: {app: delivery-verifier}}
+      ports: [{port: 8443, protocol: TCP}]
+{{- end }}
