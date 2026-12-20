@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/jr200-labs/gantry/compare/gantry-v0.2.1...gantry-v0.2.2) (2026-12-20)
+
+
+### Features
+
+* **policy:** discover namespaced rollout checks and isolate verifier grants ([#5](https://github.com/jr200-labs/gantry/issues/5)) ([c9b7f9a](https://github.com/jr200-labs/gantry/commit/c9b7f9a49054b414e14923415162b769611a5879))
+
 ## [0.2.1](https://github.com/jr200-labs/gantry/compare/gantry-v0.2.0...gantry-v0.2.1) (2026-12-20)
 
 
