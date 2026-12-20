@@ -33,6 +33,8 @@ k create ns agents
 k create ns flux-system
 k create ns control
 k create -f config/deliveryruns.yaml
+k create -f config/gantrypolicies.yaml
+k wait --for=condition=Established crd/gantrypolicies.gantry.jr200-labs.github.io
 if [[ -n ${DELIVERY_FLUX_SCHEMAS:-} ]]; then
   : "${DELIVERY_CANDIDATE:?real schemas require a candidate}"
   k create -f "$DELIVERY_FLUX_SCHEMAS"

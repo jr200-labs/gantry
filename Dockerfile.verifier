@@ -5,7 +5,7 @@ FROM browser AS build
 COPY verifier/package*.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY verifier/*.ts verifier/*.mjs verifier/tsconfig.json ./
-COPY charts/verifier/values.schema.json /charts/verifier/values.schema.json
+COPY config/gantrypolicy-spec.schema.json /config/gantrypolicy-spec.schema.json
 RUN --network=none npm test && npm prune --offline --omit=dev --no-audit --no-fund
 
 FROM browser AS ci-runtime-tests

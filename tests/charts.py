@@ -3,7 +3,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = 'registry.example/api@sha256:' + 'a'*64
 def render(chart, **values):
-    return subprocess.run(['helm','template','sample',str(ROOT/'charts'/chart),'-f','-'],
+    return subprocess.run(['helm','template','sample','--namespace','default',str(ROOT/'charts'/chart),'-f','-'],
         input=yaml.safe_dump(dict(image=IMAGE, **values)), text=True,capture_output=True)
 
 class Profiles(unittest.TestCase):
@@ -20,21 +20,20 @@ class Profiles(unittest.TestCase):
         for bad in ["services","bad/root","a"*64]:
             self.assertNotEqual(cluster(bad).returncode,0)
     def test_verifier(self):
-        target=dict(name="demo",namespace="apps",url="http://demo.apps.svc:8080",verification={"checks":[{"http":{"path":"/readyz"}}]})
-        for profiles in ([],[target,target],[dict(target,url="http://other.apps.svc:8080")],
-                         [dict(target,verification={"checks":[{"tcp":{"port":1234}}]})],
-                         [dict(target,verification={"checks":[{"unknown":{}}]})]):
-            self.assertNotEqual(render("verifier",issuer="ca",profiles=profiles).returncode,0)
-        result=render("verifier",issuer="ca",profiles=[target])
+        result=render("verifier",issuer="ca")
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertNotIn("DELIVERY_PROFILES",result.stdout)
+        self.assertNotIn("kind: Role",result.stdout)
+        result=render("binding",issuer="ca",url="http://sample.default.svc:8080")
         self.assertEqual(result.returncode,0,result.stderr)
         docs=list(yaml.safe_load_all(result.stdout))
-        role,=[d for d in docs if d["kind"]=="Role"]
-        self.assertEqual(role["rules"],[dict(apiGroups=["apps"],resources=["deployments"],resourceNames=["demo"],verbs=["get"])])
-        config,=[d for d in docs if d["kind"]=="ConfigMap"]
-        deploy,=[d for d in docs if d["kind"]=="Deployment"]
-        env=deploy["spec"]["template"]["spec"]["containers"][0]["env"][0]
-        self.assertEqual(env["valueFrom"]["configMapKeyRef"]["name"],config["metadata"]["name"])
-        self.assertEqual(yaml.safe_load(config["data"]["profiles.json"]),[target])
+        role=next(d for d in docs if d["kind"]=="Role" and d["metadata"]["name"]=="sample-delivery-check")
+        self.assertEqual([(r["resources"][0],r["resourceNames"],r["verbs"]) for r in role["rules"]],
+          [("gantrypolicies",["sample"],["get"]),("configmaps",["sample-gantry-endpoint"],["get"]),("deployments",["sample"],["get"])])
+        self.assertNotEqual(render("binding",issuer="ca",url="http://other.default.svc:8080").returncode,0)
+        result=render("operator",enabled=True,discovery=True,requester=dict(name="client",namespace="apps"))
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertNotIn("DELIVERY_MANAGED",result.stdout)
     def test_workloads(self):
         for profile, replicas, strategy in [('rolling',2,'RollingUpdate'),('worker',1,'Recreate'),('single-writer',1,'Recreate')]:
             result=render('application',profile=profile,replicas=replicas,sidecars=[dict(name='db',image=IMAGE,startupProbe={'tcpSocket':{'port':8000}})])
@@ -56,7 +55,7 @@ class Profiles(unittest.TestCase):
             if enabled:self.assertEqual(patches[0]['resourceNames'],['sample'])
             self.assertFalse(any('secrets' in r['resources'] for d in docs for r in d.get('rules',[])))
     def test_preflight_and_restore(self):
-        checks=dict(enabled=True,image=IMAGE,candidate=IMAGE.split("@")[1])
+        checks=dict(enabled=True,policy="a"*64,image=IMAGE,candidate=IMAGE.split("@")[1])
         rendered=render("application",deliveryChecks=checks)
         self.assertEqual(rendered.returncode,0,rendered.stderr)
         hooks={d["metadata"]["annotations"]["helm.sh/hook"]:d for d in yaml.safe_load_all(rendered.stdout) if d["kind"]=="Job"}

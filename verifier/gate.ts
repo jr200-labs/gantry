@@ -9,7 +9,12 @@ export function authorized(path: string, cert: { subjectaltname?: string }) {
   );
 }
 
-export function ready(deployment: Deployment, name: string, digest: string) {
+export function ready(
+  deployment: Deployment,
+  name: string,
+  digest: string,
+  strategy = "single-writer",
+) {
   const { metadata, spec, status } = deployment;
   const matches = spec.template.spec.containers.filter((c) => c.name === name);
   return (
@@ -17,28 +22,23 @@ export function ready(deployment: Deployment, name: string, digest: string) {
     matches[0].image.endsWith("@" + digest) &&
     Number.isSafeInteger(metadata.generation) &&
     metadata.generation === status?.observedGeneration &&
-    spec.replicas === 1 &&
-    status.updatedReplicas === 1 &&
-    status.readyReplicas === 1 &&
-    status.availableReplicas === 1 &&
-    status.replicas === 1 &&
+    (strategy === "rolling"
+      ? Number.isSafeInteger(spec.replicas) && spec.replicas >= 2
+      : spec.replicas === 1) &&
+    status.updatedReplicas === spec.replicas &&
+    status.readyReplicas === spec.replicas &&
+    status.availableReplicas === spec.replicas &&
+    status.replicas === spec.replicas &&
     !metadata.deletionTimestamp
   );
 }
 
-export function inspectDeployment(
-  target: Target,
-  digest?: string,
-  signal?: AbortSignal,
-): Promise<string> {
+async function resource<T>(path: string, signal?: AbortSignal): Promise<T> {
   const read = (name: string) =>
     readFileSync("/var/run/secrets/kubernetes.io/serviceaccount/" + name);
   return new Promise((resolve, reject) => {
     request(
-      "https://kubernetes.default.svc/apis/apps/v1/namespaces/" +
-        target.namespace +
-        "/deployments/" +
-        target.name,
+      "https://kubernetes.default.svc" + path,
       {
         signal: AbortSignal.any([
           AbortSignal.timeout(8000),
@@ -51,22 +51,14 @@ export function inspectDeployment(
         let data = "";
         res.on("data", (part) => {
           data += part;
+          if (data.length > 4194304)
+            res.destroy(Error("oversized API response"));
         });
         res.on("error", reject);
         res.on("end", () => {
           try {
-            const deployment: Deployment = JSON.parse(data);
-            if (
-              res.statusCode !== 200 ||
-              (digest && !ready(deployment, target.name, digest))
-            )
-              throw Error("candidate unavailable");
-            const matches = deployment.spec.template.spec.containers.filter(
-              (c) => c.name === target.name,
-            );
-            if (matches.length !== 1 || !matches[0].image)
-              throw Error("missing image");
-            resolve(matches[0].image);
+            if (res.statusCode !== 200) throw Error("resource unavailable");
+            resolve(JSON.parse(data));
           } catch (e) {
             reject(e);
           }
@@ -76,6 +68,50 @@ export function inspectDeployment(
       .on("error", reject)
       .end();
   });
+}
+
+export async function inspectDeployment(
+  target: Target,
+  digest?: string,
+  signal?: AbortSignal,
+) {
+  const deployment = await resource<Deployment>(
+    "/apis/apps/v1/namespaces/" +
+      target.namespace +
+      "/deployments/" +
+      target.name,
+    signal,
+  );
+  if (digest && !ready(deployment, target.name, digest, target.strategy))
+    throw Error("candidate unavailable");
+  const matches = deployment.spec.template.spec.containers.filter(
+    (c) => c.name === target.name,
+  );
+  if (matches.length !== 1 || !matches[0].image) throw Error("missing image");
+  return matches[0].image;
+}
+
+export async function readPolicy(namespace: string, name: string) {
+  const [policy, endpoint] = await Promise.all([
+    resource<{
+      metadata: { deletionTimestamp?: string };
+      spec: { strategy: string; verification: unknown };
+    }>(
+      "/apis/gantry.jr200-labs.github.io/v1alpha1/namespaces/" +
+        namespace +
+        "/gantrypolicies/" +
+        name,
+    ),
+    resource<{ data: { url: string } }>(
+      "/api/v1/namespaces/" +
+        namespace +
+        "/configmaps/" +
+        name +
+        "-gantry-endpoint",
+    ),
+  ]);
+  if (policy.metadata.deletionTimestamp) throw Error("policy being deleted");
+  return { spec: policy.spec, url: endpoint.data.url };
 }
 
 export function validate(body: unknown, prior?: State) {

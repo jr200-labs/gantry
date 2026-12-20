@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import {
   authorized,
   inspectDeployment,
+  readPolicy,
   validate,
   repairAllowed,
 } from "./gate.js";
@@ -31,6 +32,12 @@ export async function check(
   const key = target.namespace + "/" + target.name;
   const prior = states.get(key);
 
+  if (
+    prior &&
+    prior.identity !== target.identity &&
+    (body as Partial<Attempt> | null)?.step !== "arm"
+  )
+    return 409;
   const decision = validate(body, prior);
   if (decision) return decision;
   const { step, revision, candidate } = body as Attempt;
@@ -53,6 +60,7 @@ export async function check(
     const state: State = {
       revision,
       candidate,
+      identity: target.identity,
       created: Date.now(),
       previous: await inspectCurrent(),
     };
@@ -102,6 +110,7 @@ export async function check(
   states.set(key, {
     revision: step === "restore" ? prior!.revision : revision,
     candidate,
+    identity: target.identity,
     done: true,
     created: Date.now(),
   });
@@ -121,7 +130,9 @@ export const credentials = () => ({
 });
 export function createVerifier(
   credentials: () => SecureContextOptions,
-  targets: Map<string, Target>,
+  targets:
+    | Map<string, Target>
+    | ((path: string, body: unknown) => Promise<Target | undefined>),
   check: (target: Target, body: unknown) => Promise<number>,
 ) {
   const server = createServer(
@@ -132,8 +143,12 @@ export function createVerifier(
         res.end();
       };
       const path = req.url ?? "";
-      const target = targets.get(path);
-      if (req.method !== "POST" || !target) return end(404);
+      if (
+        req.method !== "POST" ||
+        !/^\/[a-z][a-z0-9-]{0,39}\/[a-z][a-z0-9-]{0,39}$/.test(path) ||
+        (targets instanceof Map && !targets.has(path))
+      )
+        return end(404);
       if (
         !(req.socket instanceof TLSSocket) ||
         !req.socket.authorized ||
@@ -154,6 +169,11 @@ export function createVerifier(
         } catch {
           return end(400);
         }
+        const target =
+          targets instanceof Map
+            ? targets.get(path)
+            : await targets(path, body);
+        if (!target) return end(404);
         const result = await check(target, body);
         console.info(
           JSON.stringify({
@@ -188,9 +208,41 @@ export function createVerifier(
   server.on("close", () => clearInterval(timer));
   return server;
 }
-export function configuredTargets(raw = process.env.DELIVERY_PROFILES) {
-  if (!raw) throw Error("Missing DELIVERY_PROFILES");
-  return loadTargets(JSON.parse(raw));
+import { createHash } from "node:crypto";
+export function canonical(value: unknown): string {
+  return JSON.stringify(value, (_, v) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.keys(v)
+            .sort()
+            .map((k) => [k, v[k]]),
+        )
+      : v,
+  );
+}
+export async function resolveTarget(
+  path: string,
+  body: unknown,
+  read = readPolicy,
+) {
+  const [, namespace, name] = path.split("/");
+  const { spec, url } = await read(namespace, name);
+  if (!["single-writer", "worker", "rolling"].includes(spec.strategy))
+    throw Error("unsupported strategy");
+  const pin = createHash("sha256").update(canonical(spec)).digest("hex");
+  const request = body as { policy?: string; step?: string } | null;
+  // Restore is issued by the previous chart with its previous policy pin.
+  if (request?.step !== "restore" && request?.policy !== pin)
+    throw Error("policy mismatch");
+  const target = loadTargets([
+    { namespace, name, url, verification: spec.verification },
+  ]).get(path);
+  if (!target) throw Error("missing target");
+  return {
+    ...target,
+    strategy: spec.strategy,
+    identity: canonical([pin, url]),
+  };
 }
 if (process.argv[1] === import.meta.filename)
-  createVerifier(credentials, configuredTargets(), check).listen(8443);
+  createVerifier(credentials, resolveTarget, check).listen(8443);

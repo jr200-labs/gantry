@@ -128,11 +128,31 @@ pub async fn checked(kube: &Kubernetes, hr: &Value) -> Result<Value> {
     Ok(observation)
 }
 
+pub fn fingerprint(policy: &Value) -> String {
+    use sha2::{Digest, Sha256};
+    if !policy["metadata"]["deletionTimestamp"].is_null() || !policy["spec"].is_object() {
+        return String::new();
+    }
+    let mut spec = policy["spec"].clone();
+    spec.sort_all_objects();
+    format!("{:x}", Sha256::digest(spec.to_string().as_bytes()))
+}
+
+#[test]
+fn policy_identity_excludes_metadata_and_tracks_checks() {
+    let mut p = json!({"spec":{"verification":{"checks":[{"http":{"path":"/readyz"}}]},"strategy":"single-writer"}});
+    let key = fingerprint(&p);
+    p["metadata"] = json!({"generation":2});
+    assert_eq!(fingerprint(&p), key);
+    p["spec"]["verification"]["checks"][0]["http"]["path"] = json!("/live");
+    assert_ne!(fingerprint(&p), key);
+}
 pub fn policy_matches(hr: &Value, expected: &str) -> bool {
     expected.len() == 64
         && expected.bytes().all(|b| b.is_ascii_hexdigit())
         && hr["metadata"]["annotations"]["gantry.jr200-labs.github.io/policy"] == expected
         && hr["spec"]["values"]["deliveryChecks"]["enabled"] == true
+        && hr["spec"]["values"]["deliveryChecks"]["policy"] == expected
         && hr["spec"]["test"]["enable"] == true
         && hr["spec"]["test"]["ignoreFailures"] != true
         && hr["spec"]["upgrade"]["remediation"]["ignoreTestFailures"] != true
@@ -143,7 +163,7 @@ pub fn policy_matches(hr: &Value, expected: &str) -> bool {
 #[test]
 fn managed_policy_is_mandatory() {
     let key = "a".repeat(64);
-    let mut hr = json!({"metadata":{"annotations":{"gantry.jr200-labs.github.io/policy":key}},"spec":{"test":{"enable":true},"values":{"deliveryChecks":{"enabled":true}}}});
+    let mut hr = json!({"metadata":{"annotations":{"gantry.jr200-labs.github.io/policy":key}},"spec":{"test":{"enable":true},"values":{"deliveryChecks":{"enabled":true,"policy":key}}}});
     assert!(policy_matches(&hr, &key));
     assert!(!policy_matches(&hr, ""));
     assert!(!policy_matches(&hr, &"b".repeat(64)));
@@ -231,7 +251,11 @@ pub fn live_identity(hr: &Value, deployment: &Value) -> Option<Value> {
         || deployment["metadata"]["namespace"] != hr["metadata"]["namespace"]
         || !deployment["metadata"]["deletionTimestamp"].is_null()
         || generation != integer(deployment, "/status/observedGeneration")
-        || deployment["spec"]["replicas"] != 1
+        || (if values["deliveryChecks"]["strategy"] == "rolling" {
+            integer(deployment, "/spec/replicas") < 2
+        } else {
+            deployment["spec"]["replicas"] != 1
+        })
         || [
             "availableReplicas",
             "readyReplicas",
@@ -239,7 +263,7 @@ pub fn live_identity(hr: &Value, deployment: &Value) -> Option<Value> {
             "replicas",
         ]
         .iter()
-        .any(|k| deployment["status"][k] != 1)
+        .any(|k| deployment["status"][k] != deployment["spec"]["replicas"])
         || !deployment["spec"]["template"]["spec"]["containers"]
             .as_array()?
             .iter()

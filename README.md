@@ -94,10 +94,11 @@ the controller namespace and native workloads from discovery.
 Named targets are the default. The discovery option grants annotation-only
 reconciliation on discovered Flux objects subject to admission. It also
 permits reading workload metadata and ConfigMaps, never Secrets. Install
-the admission policies before enabling the accounts. Generate targets from the application profiles. Each target has a namespace,
-release names and a policies map keyed by release name. The entry must match
-the SHA-256 in the HelmRelease gantry.jr200-labs.github.io/policy annotation. The
-controller records current and last verified evidence in delivery-evidence
+the admission policies before enabling the accounts.
+Install `config/gantrypolicies.yaml` alongside the DeliveryRun CRD. The application
+controller lists GantryPolicy objects and pairs each with the HelmRelease of
+the same namespace and name. Explicit targets constrain RBAC in restricted mode.
+The controller records currentcontroller records current and last verified evidence in delivery-evidence
 ConfigMaps without creating a second run for Git changes. Verification
 requires a matching attempt and passing Helm tests. A failed rollback
 requires operator intervention. Version requests must match Git values.
@@ -151,39 +152,36 @@ It does not start the Flux controllers or execute Helm hooks on cluster nodes.
 
 The same GAT release publishes ghcr.io/jr200-labs/gantry-verifier alongside
 the operator. Pin both by digest. The verifier uses its own process and
-service account. It can read only the named Deployments. The application
-hooks expect the verifier chart in delivery-system on port 8443. Supply
-the cluster issuer, pull secrets and a nonempty list of profiles. Each
-profile names a Deployment and its matching container in one namespace.
+service account. Install charts/verifier once in delivery-system.
+Render charts/binding per release with its name, namespace, trusted url and issuer.
+It grants the verifier read access only to that Deployment, GantryPolicy and endpoint
+ConfigMap. Keep these grants platform-controlled. Provide the evidence ledger once
+per namespace (set ledger=false for subsequent bindings or operator-owned ledgers).
+
+Applications supply a policy like this.
 
 ```yaml
-profiles:
-  - name: api
-    namespace: apps
-    url: http://api.apps.svc:8080
-    verification:
-      checks:
-        - http: {path: /readyz}
-  - name: chat
-    namespace: apps
-    url: https://chat.example.org
-    verification:
-      timeout: 90s
-      checks:
-        - http: {path: /health, status: 200}
-        - browserContinuity:
-            visible: {selector: "[data-testid=connected]"}
-            session: {path: /session, field: user.active, equals: true}
-            require:
-              reconnect: true
-              preservePage: true
-              preserveSession: true
-              freshSession: true
+apiVersion: gantry.jr200-labs.github.io/v1alpha1
+kind: GantryPolicy
+metadata: {name: api, namespace: apps}
+spec:
+  strategy: single-writer
+  verification:
+    checks:
+      - http: {path: /readyz}
 ```
+
+Validate spec with config/gantrypolicy-spec.schema.json. Generate the lowercase
+SHA-256 of compact, recursively key-sorted UTF-8 JSON of spec. Set both the
+HelmRelease annotation `gantry.jr200-labs.github.io/policy` and deliveryChecks.policy
+to this digest and use spec.strategy as the application chart profile. Changing
+the policy must change Helm values to trigger a new test. The verifier resolves
+the policy after authenticating the client and rejects stale hooks. A restore
+uses the prior chart and must match the armed baseline.
 
 Use one reviewed origin per target, either http://NAME.NAMESPACE.svc:PORT
 or an HTTPS origin on port 443. Paths start with a single slash. The release
-hook supplies only a step, revision and image digest. All configured checks
+hook supplies only a step, revision, policy digest and image digest. All configured checks
 must pass. Network checks run first, then browser checks. The hook budget
 defaults to 90s and accepts 1s through 120s. Restore adds a mandatory
 30-second observation window. Failed network checks get two retries with
@@ -215,7 +213,7 @@ First install checks a fresh session. A lost baseline fails closed on upgrade.
 Replace old mode-based profiles together with the chart and image. Run
 `npm ci && npm test` in verifier and set CHROMIUM_PATH to run the browser
 test outside the Playwright image. After editing profile.ts run `npm run schema`
-and commit charts/verifier/values.schema.json. The tests check schema drift.
+and commit config/gantrypolicy-spec.schema.json. The tests check schema drift.
 Run `python3 tests/charts.py` with Helm 3 to verify chart rendering.
 Keep playwright-core and the pinned Noble image at the same version.
 

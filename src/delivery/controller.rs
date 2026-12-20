@@ -39,7 +39,6 @@ pub enum Error {
 
 pub struct Reconciler<'a> {
     cluster_only: bool,
-    managed: Vec<(String, String, String)>,
     kube: &'a Kubernetes,
     cluster: flux::cluster::Driver<'a>,
     application: event_probe::Verifier,
@@ -74,7 +73,6 @@ impl<'a> Reconciler<'a> {
         Ok(Self {
             kube,
             cluster_only: false,
-            managed: Vec::new(),
             cluster: flux::cluster::Driver::new(kube)?,
             application,
             metrics: Metrics::default(),
@@ -90,25 +88,30 @@ impl<'a> Reconciler<'a> {
         (string(run, "/spec/target/driver") == "flux-cluster") == self.cluster_only
     }
 
-    pub fn managed(mut self, targets: Vec<(String, String, String)>) -> Self {
-        self.managed = targets;
-        self
-    }
-
-    fn managed_target(&self, t: &Target) -> bool {
-        t.resource.kind == "HelmRelease"
-            && self
-                .managed
-                .iter()
-                .any(|(ns, name, _)| ns == &t.resource.namespace && name == &t.resource.name)
-    }
-
-    fn matches_policy(&self, target: &Target, object: &Value) -> bool {
-        self.managed.iter().any(|(ns, name, digest)| {
-            ns == &target.resource.namespace
-                && name == &target.resource.name
-                && super::evidence::policy_matches(object, digest)
-        })
+    async fn managed_policy(&self, t: &Target) -> Result<Option<String>, Error> {
+        let r = &t.resource;
+        if r.kind != "HelmRelease" {
+            return Ok(None);
+        }
+        match self
+            .kube
+            .get(super::POLICIES, Some(&r.namespace), &r.name)
+            .await
+        {
+            Ok(policy) => Ok(Some(super::evidence::fingerprint(&policy))),
+            Err(e) if e.not_found() => {
+                let hr = self
+                    .kube
+                    .get(r.resource()?, Some(&r.namespace), &r.name)
+                    .await?;
+                // An opted-in release must never fall back to ordinary Flux handling.
+                Ok((hr["spec"]["values"]["deliveryChecks"]["enabled"] == true
+                    || hr["metadata"]["annotations"]["gantry.jr200-labs.github.io/policy"]
+                        .is_string())
+                .then(String::new))
+            }
+            Err(e) => Err(e.into()),
+        }
     }
 
     pub fn with_metrics(mut self, metrics: Metrics) -> Self {
@@ -219,13 +222,13 @@ impl<'a> Reconciler<'a> {
                 .transition(run, Phase::Failed, "InvalidTarget", &error.to_string(), now)
                 .await;
         }
-        if self.managed_target(target) {
+        if let Some(policy) = self.managed_policy(target).await? {
             let r = &target.resource;
             let object = self
                 .kube
                 .get(r.resource()?, Some(&r.namespace), &r.name)
                 .await?;
-            if !self.matches_policy(target, &object) {
+            if !super::evidence::policy_matches(&object, &policy) {
                 return self
                     .transition(
                         run,
@@ -325,7 +328,7 @@ impl<'a> Reconciler<'a> {
                 json!(progress.observed_revision),
             )?;
         }
-        if self.managed_target(target) {
+        if let Some(policy) = self.managed_policy(target).await? {
             let object = self
                 .kube
                 .get(
@@ -334,7 +337,7 @@ impl<'a> Reconciler<'a> {
                     &target.resource.name,
                 )
                 .await?;
-            if !self.matches_policy(target, &object) {
+            if !super::evidence::policy_matches(&object, &policy) {
                 return self
                     .transition(
                         run,
@@ -415,14 +418,14 @@ impl<'a> Reconciler<'a> {
             .workload_progress(target, flux::expected_version(target))
             .await?;
         set(run, &["workloads"], serde_json::to_value(&progress)?)?;
-        if self.managed_target(target) {
+        if let Some(policy) = self.managed_policy(target).await? {
             let r = &target.resource;
             let hr = self
                 .kube
                 .get(r.resource()?, Some(&r.namespace), &r.name)
                 .await?;
             let proof = super::evidence::evidence(&hr);
-            if !self.matches_policy(target, &hr)
+            if !super::evidence::policy_matches(&hr, &policy)
                 || proof["state"] != "Verified"
                 || proof != run["status"]["delivery"]["evidence"]
             {
