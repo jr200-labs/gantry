@@ -66,12 +66,7 @@ async fn run() -> config::Result<()> {
         Ok("application") => false,
         _ => return Err("expected explicit delivery role".into()),
     };
-    let delivery = Reconciler::new(&writer, config::verifier()?)?
-        .cluster_executor(cluster)
-        .managed(serde_json::from_str(&config::env_string(
-            "DELIVERY_MANAGED",
-            "[]",
-        ))?);
+    let delivery = Reconciler::new(&writer, config::verifier()?)?.cluster_executor(cluster);
     let listener = TcpListener::bind(&config.listen).await?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
@@ -277,11 +272,13 @@ mod tests {
                     service_fn(|request: Request<Incoming>| {
                         let gate = gate.clone();
                         async move {
-                            assert_eq!(
-                                request.uri().path(),
-                                "/apis/gantry.jr200-labs.github.io/v1alpha1/deliveryruns"
-                            );
-                            gate.notified().await;
+                            match request.uri().path() {
+                                "/apis/gantry.jr200-labs.github.io/v1alpha1/deliveryruns" => {
+                                    gate.notified().await
+                                }
+                                "/apis/gantry.jr200-labs.github.io/v1alpha1/gantrypolicies" => {}
+                                path => panic!("unexpected path {path}"),
+                            }
                             Ok::<_, Infallible>(Response::new(Full::new(Bytes::from_static(
                                 b"{\"items\":[]}",
                             ))))

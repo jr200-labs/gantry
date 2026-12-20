@@ -525,6 +525,12 @@ async fn supervisor_retention_bounds_deletes_and_pins_the_listed_resource_versio
             "status":{"phase":"Failed","completedAt":"2020-01-01T00:00:00Z"},
         })).collect();
         respond(&stream, "200 OK", json!({"items":runs}));
+        let stream = accept(&listener);
+        assert_eq!(
+            read(&stream).0,
+            format!("GET {PREFIX}/gantrypolicies HTTP/1.1")
+        );
+        respond(&stream, "200 OK", json!({"items":[]}));
         for index in [0, 1, 10, 11, 2, 3, 4, 5, 6, 7] {
             let stream = accept(&listener);
             let (request, _, body) = read(&stream);

@@ -66,7 +66,10 @@ impl Reconciler<'_> {
     ) -> Result<Poll, Error> {
         let mut runs = self.kube.list(RUNS, None, &[]).await?;
         if !self.cluster_only {
-            for (ns, name, policy) in &self.managed {
+            for object in self.kube.list(crate::delivery::POLICIES, None, &[]).await? {
+                let ns = string(&object, "/metadata/namespace");
+                let name = string(&object, "/metadata/name");
+                let policy = &crate::delivery::evidence::fingerprint(&object);
                 let observed = crate::delivery::evidence::record(self.kube, ns, name, policy).await;
                 self.metrics.set(
                     "gantry_observation_available",

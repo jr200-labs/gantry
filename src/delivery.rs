@@ -13,6 +13,8 @@ pub mod evidence;
 pub mod flux;
 pub mod workload;
 
+pub const POLICIES: Resource =
+    Resource::new("gantry.jr200-labs.github.io", "v1alpha1", "gantrypolicies");
 pub const RUNS: Resource = Resource::new("gantry.jr200-labs.github.io", "v1alpha1", "deliveryruns");
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(600);
 

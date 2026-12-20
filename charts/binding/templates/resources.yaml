@@ -1,0 +1,103 @@
+{{- if not (and .Values.issuer (regexMatch "^[a-z][a-z0-9-]{0,39}$" .Release.Name) (regexMatch "^[a-z][a-z0-9-]{0,39}$" .Release.Namespace)) }}{{ fail "issuer and valid target required" }}{{ end }}
+{{- with dict "name" .Release.Name "namespace" .Release.Namespace "url" .Values.url }}
+{{- $internal := hasPrefix "http://" .url }}
+{{- $port := regexFind "[0-9]+$" .url | int }}
+{{- if $internal }}
+{{- if or (lt $port 1) (gt $port 65535) (ne .url (printf "http://%s.%s.svc:%d" .name .namespace $port)) }}{{ fail "expected the named service and port" }}{{ end }}
+{{- else if not (regexMatch "^https://[^/@:?# ]+$" .url) }}{{ fail "expected an HTTPS origin" }}{{ end }}
+{{- $secret := printf "%s-delivery-check" .name }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: {{ $secret }}, namespace: {{ .namespace }}}
+spec:
+  secretName: {{ $secret }}
+  dnsNames: [{{ $secret }}.{{ .namespace }}.svc]
+  issuerRef: {kind: ClusterIssuer, name: {{ $.Values.issuer | quote }}}
+  usages: ["client auth", "digital signature"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: {{ $secret }}, namespace: {{ .namespace }}}
+rules:
+  - apiGroups: [gantry.jr200-labs.github.io]
+    resources: [gantrypolicies]
+    resourceNames: [{{ .name | quote }}]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [{{ .name }}-gantry-endpoint]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [{{ .name | quote }}]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: {{ $secret }}, namespace: {{ .namespace }}}
+subjects: [{kind: ServiceAccount, name: delivery-verifier, namespace: {{ $.Values.systemNamespace }}}]
+roleRef: {kind: Role, name: {{ $secret }}, apiGroup: rbac.authorization.k8s.io}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: {{ $secret }}, namespace: {{ .namespace }}}
+spec:
+  podSelector: {matchLabels: {gantry.jr200-labs.github.io/check: {{ .name | quote }}}}
+  policyTypes: [Egress]
+  egress:
+    - ports: [{port: 53, protocol: TCP}, {port: 53, protocol: UDP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ $.Values.systemNamespace }}}}
+          podSelector: {matchLabels: {app: delivery-verifier}}
+      ports: [{port: 8443, protocol: TCP}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: {{ .name }}-gantry-endpoint, namespace: {{ .namespace }}}
+data:
+  url: {{ .url | quote }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: {{ .namespace }}-{{ $secret }}, namespace: {{ $.Values.systemNamespace }}}
+spec:
+  podSelector: {matchLabels: {app: delivery-verifier}}
+  policyTypes: [Ingress{{ if $internal }}, Egress{{ end }}]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .namespace | quote }}}}
+          podSelector: {matchLabels: {gantry.jr200-labs.github.io/check: {{ .name | quote }}}}
+      ports: [{port: 8443, protocol: TCP}]
+  {{- if $internal }}
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .namespace | quote }}}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: {{ .name | quote }}}}
+      ports: [{port: {{ $port }}, protocol: TCP}]
+  {{- end }}
+{{- if $.Values.ledger }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: delivery-evidence
+  namespace: {{ .namespace }}
+  annotations: {helm.sh/resource-policy: keep}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: gantry-evidence, namespace: {{ .namespace }}}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [delivery-evidence]
+    verbs: [update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: gantry-evidence, namespace: {{ .namespace }}}
+subjects: [{kind: ServiceAccount, name: gantry, namespace: {{ $.Values.systemNamespace }}}]
+roleRef: {kind: Role, name: gantry-evidence, apiGroup: rbac.authorization.k8s.io}
+{{- end }}
+{{- end }}

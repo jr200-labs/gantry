@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { configuredTargets, check } from "./dist/server.js";
+import { loadTargets, resolveTarget, check } from "./dist/server.js";
 import { healthy, assertJson } from "./dist/probes.js";
 import { profiles } from "./dist/profile.js";
 
+const configuredTargets = (raw) => loadTargets(JSON.parse(raw));
 const demo = { namespace: "apps", name: "demo", url: "https://demo.example" };
 const spec = {
   visible: { selector: "#ready" },
@@ -147,4 +148,29 @@ test("local TCP, HTTP, JSON and WebSocket probes observe a real service", async 
   await assert.rejects(
     healthy(local([{ http: { path: "/slow" } }]), AbortSignal.timeout(100)),
   );
+});
+
+test("policy lookup binds the hook to the exact app checks and infra endpoint", async () => {
+  const spec = {
+    verification: { checks: [{ http: { path: "/readyz" } }] },
+    strategy: "single-writer",
+  };
+  const policy = createHash("sha256")
+    .update(
+      '{"strategy":"single-writer","verification":{"checks":[{"http":{"path":"/readyz"}}]}}',
+    )
+    .digest("hex");
+  const read = async (namespace, name) => {
+    assert.deepEqual([namespace, name], ["apps", "demo"]);
+    return { spec, url: demo.url };
+  };
+  const target = await resolveTarget(
+    "/apps/demo",
+    { policy, url: "https://other.example" },
+    read,
+  );
+  assert.equal(target.url, demo.url);
+  await assert.rejects(resolveTarget("/apps/demo", {}, read));
+  spec.verification.checks[0].http.path = "/changed";
+  await assert.rejects(resolveTarget("/apps/demo", { policy }, read));
 });
