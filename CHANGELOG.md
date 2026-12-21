@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3](https://github.com/jr200-labs/gantry/compare/gantry-v0.2.2...gantry-v0.2.3) (2026-12-21)
+
+
+### Features
+
+* **policy:** manage optional policy and image fingerprints in the operator ([#13](https://github.com/jr200-labs/gantry/issues/13)) ([33d5a11](https://github.com/jr200-labs/gantry/commit/33d5a117f326fe0cbd05367138e90df16b163938))
+
 ## [0.2.2](https://github.com/jr200-labs/gantry/compare/gantry-v0.2.1...gantry-v0.2.2) (2026-12-20)
 
 
