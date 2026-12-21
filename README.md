@@ -1,4 +1,4 @@
-# Gantry
+# Gantry · [MIT licence](LICENSE)
 
 Gantry checks whether people can still use an app after an update.
 
