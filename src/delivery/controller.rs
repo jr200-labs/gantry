@@ -88,7 +88,7 @@ impl<'a> Reconciler<'a> {
         (string(run, "/spec/target/driver") == "flux-cluster") == self.cluster_only
     }
 
-    async fn managed_policy(&self, t: &Target) -> Result<Option<String>, Error> {
+    async fn managed_policy(&self, t: &Target) -> Result<Option<Value>, Error> {
         let r = &t.resource;
         if r.kind != "HelmRelease" {
             return Ok(None);
@@ -98,17 +98,15 @@ impl<'a> Reconciler<'a> {
             .get(super::POLICIES, Some(&r.namespace), &r.name)
             .await
         {
-            Ok(policy) => Ok(Some(super::evidence::fingerprint(&policy))),
+            Ok(policy) => Ok(Some(policy)),
             Err(e) if e.not_found() => {
                 let hr = self
                     .kube
                     .get(r.resource()?, Some(&r.namespace), &r.name)
                     .await?;
                 // An opted-in release must never fall back to ordinary Flux handling.
-                Ok((hr["spec"]["values"]["deliveryChecks"]["enabled"] == true
-                    || hr["metadata"]["annotations"]["gantry.jr200-labs.github.io/policy"]
-                        .is_string())
-                .then(String::new))
+                Ok((hr["spec"]["values"]["deliveryChecks"]["enabled"] == true)
+                    .then_some(Value::Null))
             }
             Err(e) => Err(e.into()),
         }
@@ -348,7 +346,7 @@ impl<'a> Reconciler<'a> {
                     )
                     .await;
             }
-            let evidence = super::evidence::checked(self.kube, &object).await?;
+            let evidence = super::evidence::checked(self.kube, &object, &policy).await?;
             let state = string(&evidence, "/state");
             set(run, &["delivery", "evidence"], evidence.clone())?;
             if evidence["request"] == receipt.data["requestedAt"] {
@@ -424,7 +422,7 @@ impl<'a> Reconciler<'a> {
                 .kube
                 .get(r.resource()?, Some(&r.namespace), &r.name)
                 .await?;
-            let proof = super::evidence::evidence(&hr);
+            let proof = super::evidence::checked(self.kube, &hr, &policy).await?;
             if !super::evidence::policy_matches(&hr, &policy)
                 || proof["state"] != "Verified"
                 || proof != run["status"]["delivery"]["evidence"]
@@ -443,7 +441,7 @@ impl<'a> Reconciler<'a> {
                 .kube
                 .get(workload::DEPLOYMENTS, Some(&r.namespace), &r.name)
                 .await?;
-            let identity = super::evidence::live_identity(&hr, &deployment);
+            let identity = super::evidence::live_identity(&hr, &deployment, &policy);
             if progress.state != State::Converged || identity.is_none() {
                 set(run, &["delivery", "stable"], Value::Null)?;
                 self.update_status(run).await?;

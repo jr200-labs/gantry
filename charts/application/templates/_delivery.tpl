@@ -13,11 +13,15 @@ type: Recreate
 {{- define "delivery.checks" -}}
 {{- with .Values.deliveryChecks }}
 {{- if .enabled }}
-{{- if not (regexMatch "^[a-f0-9]{64}$" (default "" .policy)) }}{{ fail "pin policy digest" }}{{ end }}
+{{- if not (regexMatch "^([a-f0-9]{64}|disabled)$" (default "" .policy)) }}{{ fail "missing operator policy values" }}{{ end }}
+{{- if not (kindIs "bool" .requireDigest) }}{{ fail "missing image fingerprint mode" }}{{ end }}
 {{- if not (regexMatch "^.+@sha256:[a-f0-9]{64}$" .image) }}{{ fail "pin verification image" }}{{ end }}
-{{- if not (regexMatch "^sha256:[a-f0-9]{64}$" .candidate) }}{{ fail "pin candidate digest" }}{{ end }}
 {{- $image := default $.Values.image $.Values.deliveryImage }}
-{{- if not (hasSuffix (printf "@%s" .candidate) $image) }}{{ fail "candidate must match deployment image" }}{{ end }}
+{{- $candidate := $image }}
+{{- if .requireDigest }}
+{{- if not (regexMatch "^[^@ ]+@sha256:[a-f0-9]{64}$" $image) }}{{ fail "policy requires an image digest" }}{{ end }}
+{{- $candidate = last (splitList "@" $image) }}
+{{- end }}
 {{- range $step := list "arm" "verify" "restore" }}
 ---
 apiVersion: batch/v1
@@ -26,8 +30,11 @@ metadata:
   name: {{ $.Release.Name }}-delivery-{{ $step }}
   annotations:
     helm.sh/hook: {{ index (dict "arm" "pre-upgrade" "verify" "test" "restore" "post-rollback") $step }}
-    helm.sh/hook-delete-policy: {{ ternary "before-hook-creation" "before-hook-creation,hook-succeeded" (eq $step "restore") }}
-    gantry.jr200-labs.github.io/candidate: {{ $.Values.deliveryChecks.candidate | quote }}
+    helm.sh/hook-delete-policy: {{ ternary "before-hook-creation" "before-hook-creation,hook-succeeded" (ne $step "arm") }}
+    gantry.jr200-labs.github.io/candidate: {{ $candidate | quote }}
+    gantry.jr200-labs.github.io/revision: {{ $.Release.Revision | quote }}
+    gantry.jr200-labs.github.io/policy: {{ $.Values.deliveryChecks.policy | quote }}
+    gantry.jr200-labs.github.io/strategy: {{ $.Values.deliveryChecks.strategy | quote }}
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: 270
@@ -60,7 +67,7 @@ spec:
               const fs = require("node:fs");
               const https = require("node:https");
               const url = "https://delivery-verifier.delivery-system.svc:8443/{{ $.Release.Namespace }}/{{ $.Release.Name }}";
-              const body = JSON.stringify({policy:"{{ $.Values.deliveryChecks.policy }}",step:"{{ $step }}", revision:{{ $.Release.Revision }}, candidate:"{{ $.Values.deliveryChecks.candidate }}"});
+              const body = JSON.stringify({policy:"{{ $.Values.deliveryChecks.policy }}",step:"{{ $step }}", revision:{{ $.Release.Revision }}, candidate:{{ $candidate | toJson }}});
               const options = {
                 method:"POST",signal:AbortSignal.timeout(210000),headers:{"Content-Type":"application/json"},
                 cert:fs.readFileSync("/check/tls.crt"),key:fs.readFileSync("/check/tls.key"),ca:fs.readFileSync("/check/ca.crt")

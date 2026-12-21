@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { authorized, ready, validate } from "./dist/gate.js";
+import { authorized, matchesImage, ready, validate } from "./dist/gate.js";
 
 const digest = "sha256:" + "a".repeat(64);
 const attempt = { revision: 5, candidate: digest, step: "verify" };
@@ -99,4 +99,12 @@ test("restore requires the pinned pre-upgrade image and an older chart", () => {
   assert.equal(validate(restore), 409);
   assert.equal(validate({ ...restore, revision: 5 }, prior), 409);
   assert.equal(validate({ ...restore, candidate: digest }, prior), 409);
+});
+
+test("tag-only candidates require opt-out and match the full reference", () => {
+  const arm = { ...attempt, step: "arm", candidate: "example/api:v1" };
+  assert.equal(validate(arm), 400);
+  assert.equal(validate(arm, undefined, false), 0);
+  assert.ok(matchesImage("example/api:v1", arm.candidate));
+  assert.ok(!matchesImage("other/example/api:v1", arm.candidate));
 });

@@ -4,7 +4,7 @@ ROOT = Path(__file__).resolve().parents[1]
 IMAGE = 'registry.example/api@sha256:' + 'a'*64
 def render(chart, **values):
     return subprocess.run(['helm','template','sample','--namespace','default',str(ROOT/'charts'/chart),'-f','-'],
-        input=yaml.safe_dump(dict(image=IMAGE, **values)), text=True,capture_output=True)
+        input=yaml.safe_dump({"image":IMAGE, **values}), text=True,capture_output=True)
 
 class Profiles(unittest.TestCase):
     def test_cluster_root(self):
@@ -55,7 +55,7 @@ class Profiles(unittest.TestCase):
             if enabled:self.assertEqual(patches[0]['resourceNames'],['sample'])
             self.assertFalse(any('secrets' in r['resources'] for d in docs for r in d.get('rules',[])))
     def test_preflight_and_restore(self):
-        checks=dict(enabled=True,policy="a"*64,image=IMAGE,candidate=IMAGE.split("@")[1])
+        checks=dict(enabled=True,policy="a"*64,image=IMAGE,strategy="rolling",requireDigest=True)
         rendered=render("application",deliveryChecks=checks)
         self.assertEqual(rendered.returncode,0,rendered.stderr)
         hooks={d["metadata"]["annotations"]["helm.sh/hook"]:d for d in yaml.safe_load_all(rendered.stdout) if d["kind"]=="Job"}
@@ -65,8 +65,14 @@ class Profiles(unittest.TestCase):
         self.assertEqual(probe["imagePullPolicy"],"Always")
         self.assertNotIn("volumeMounts",probe)
         self.assertEqual(hooks["post-rollback"]["metadata"]["annotations"]["helm.sh/hook-delete-policy"],"before-hook-creation")
-        checks["candidate"]="sha256:"+"b"*64
-        self.assertNotEqual(render("application",deliveryChecks=checks).returncode,0)
+        verify=hooks["test"]["metadata"]["annotations"]
+        self.assertEqual(verify["helm.sh/hook-delete-policy"],"before-hook-creation")
+        self.assertEqual(verify["gantry.jr200-labs.github.io/candidate"], IMAGE.split("@")[1])
+        self.assertNotEqual(render("application",image="example/api:v1",deliveryChecks=checks).returncode,0)
+        checks.update(requireDigest=False,policy="disabled")
+        result=render("application",image="example/api:v1",deliveryChecks=checks)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn('candidate: "example/api:v1"',result.stdout)
 
     def test_reject_invalid(self):
         for opts in [dict(profile='single-writer'),dict(profile='progressive'),dict(replicas=1),dict(sidecars=[{}])]:

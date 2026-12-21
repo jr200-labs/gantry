@@ -8,6 +8,7 @@ import type {
 import type { Profile } from "./profile.js";
 export interface Target extends Profile {
   strategy?: string;
+  requireDigest?: boolean;
   identity?: string;
   rehearsal?: {
     signIn(context: BrowserContext, existing: boolean): Promise<string>;

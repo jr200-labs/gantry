@@ -76,6 +76,32 @@ spec:
           podSelector: {matchLabels: {app.kubernetes.io/name: {{ .name | quote }}}}
       ports: [{port: {{ $port }}, protocol: TCP}]
   {{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .name }}-gantry-values
+  namespace: {{ .namespace }}
+  labels: {reconcile.fluxcd.io/watch: Enabled}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: {{ .name }}-gantry-values, namespace: {{ .namespace }}}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [{{ .name }}-gantry-values]
+    verbs: [get, update]
+  - apiGroups: [gantry.jr200-labs.github.io]
+    resources: [gantrypolicies/status]
+    resourceNames: [{{ .name }}]
+    verbs: [update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: {{ .name }}-gantry-values, namespace: {{ .namespace }}}
+subjects: [{kind: ServiceAccount, name: gantry, namespace: {{ $.Values.systemNamespace }}}]
+roleRef: {kind: Role, name: {{ .name }}-gantry-values, apiGroup: rbac.authorization.k8s.io}
 {{- if $.Values.ledger }}
 ---
 apiVersion: v1

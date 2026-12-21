@@ -9,6 +9,12 @@ export function authorized(path: string, cert: { subjectaltname?: string }) {
   );
 }
 
+export function matchesImage(image: string | undefined, candidate: string) {
+  return /^sha256:[a-f0-9]{64}$/.test(candidate)
+    ? image?.endsWith("@" + candidate) === true
+    : image === candidate;
+}
+
 export function ready(
   deployment: Deployment,
   name: string,
@@ -19,7 +25,7 @@ export function ready(
   const matches = spec.template.spec.containers.filter((c) => c.name === name);
   return (
     matches.length === 1 &&
-    matches[0].image.endsWith("@" + digest) &&
+    matchesImage(matches[0].image, digest) &&
     Number.isSafeInteger(metadata.generation) &&
     metadata.generation === status?.observedGeneration &&
     (strategy === "rolling"
@@ -94,8 +100,13 @@ export async function inspectDeployment(
 export async function readPolicy(namespace: string, name: string) {
   const [policy, endpoint] = await Promise.all([
     resource<{
-      metadata: { deletionTimestamp?: string };
-      spec: { strategy: string; verification: unknown };
+      metadata: { deletionTimestamp?: string; generation: number };
+      status?: { observedGeneration: number; policyFingerprint?: string };
+      spec: {
+        strategy: string;
+        verification: unknown;
+        fingerprints?: { image?: boolean; policy?: boolean };
+      };
     }>(
       "/apis/gantry.jr200-labs.github.io/v1alpha1/namespaces/" +
         namespace +
@@ -111,10 +122,16 @@ export async function readPolicy(namespace: string, name: string) {
     ),
   ]);
   if (policy.metadata.deletionTimestamp) throw Error("policy being deleted");
-  return { spec: policy.spec, url: endpoint.data.url };
+  const pin =
+    policy.spec.fingerprints?.policy === false
+      ? "disabled"
+      : policy.status?.policyFingerprint;
+  if (!pin || policy.status?.observedGeneration !== policy.metadata.generation)
+    throw Error("stale policy status");
+  return { spec: policy.spec, url: endpoint.data.url, pin };
 }
 
-export function validate(body: unknown, prior?: State) {
+export function validate(body: unknown, prior?: State, requireDigest = true) {
   if (!body || typeof body !== "object") return 400;
   const { step, revision, candidate } = body as Partial<Attempt>;
   if (
@@ -123,12 +140,17 @@ export function validate(body: unknown, prior?: State) {
     !Number.isSafeInteger(revision) ||
     revision < 1 ||
     typeof candidate !== "string" ||
-    !/^sha256:[a-f0-9]{64}$/.test(candidate) ||
+    (!/^sha256:[a-f0-9]{64}$/.test(candidate) &&
+      ((requireDigest && step !== "restore") ||
+        !/^[a-zA-Z0-9_.:/-]+(?::[a-zA-Z0-9_.-]+|@sha256:[a-f0-9]{64})$/.test(
+          candidate,
+        ))) ||
     !["arm", "verify", "restore"].includes(step)
   )
     return 400;
   if (step === "restore")
-    return prior?.previous?.endsWith("@" + candidate) &&
+    return prior &&
+      matchesImage(prior.previous, candidate) &&
       revision < prior.revision
       ? 0
       : 409;

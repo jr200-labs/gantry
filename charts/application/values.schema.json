@@ -13,7 +13,7 @@
   "properties": {
     "image": {
       "type": "string",
-      "pattern": "^[^ ]+@sha256:[a-f0-9]{64}$"
+      "pattern": "^[^ ]+(:[A-Za-z0-9_.-]+|@sha256:[a-f0-9]{64})$"
     },
     "profile": {
       "enum": [
@@ -84,49 +84,11 @@
           "type": "string"
         },
         "imagePullSecrets": {"type":"array","items":{"type":"object","required":["name"]}},
-        "policy": {"type":"string","pattern":"^[a-f0-9]{64}$"},
-        "candidate": {
-          "type": "string"
-        }
+        "policy": {"type":"string","pattern":"^([a-f0-9]{64}|disabled)$"},
+        "requireDigest": {"type":"boolean"},
+        "strategy": {"enum":["single-writer","worker","rolling"]}
       },
       "additionalProperties": false
     }
-  },
-  "allOf": [
-    {
-      "if": {
-        "properties": {
-          "profile": {
-            "enum": [
-              "single-writer",
-              "worker"
-            ]
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "replicas": {
-            "const": 1
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "profile": {
-            "const": "rolling"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "replicas": {
-            "minimum": 2
-          }
-        }
-      }
-    }
-  ]
+  }
 }
