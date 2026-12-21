@@ -11,6 +11,7 @@
     "serviceAccount"
   ],
   "properties": {
+    "gantry-lib": { "type": "object" },
     "image": {
       "type": "string",
       "pattern": "^[^ ]+(:[A-Za-z0-9_.-]+|@sha256:[a-f0-9]{64})$"

@@ -7,6 +7,9 @@ def render(chart, **values):
         input=yaml.safe_dump({"image":IMAGE, **values}), text=True,capture_output=True)
 
 class Profiles(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        subprocess.run(["helm", "dependency", "build", str(ROOT / "charts/application")], check=True)
     def test_cluster_root(self):
         def cluster(root):
             spec=dict(interval="10m",sourceRef=dict(kind="GitRepository",name="source"),path="./root",prune=True)

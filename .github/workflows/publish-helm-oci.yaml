@@ -1,0 +1,23 @@
+# GENERATED/SHARED WORKFLOW: copied into consuming repos by sync-shared.
+# Change jr200-labs/github-action-templates and sync.
+name: publish-helm-oci
+on:
+  repository_dispatch:
+    types: [release-published]
+  workflow_dispatch:
+    inputs:
+      release-tag:
+        description: Existing release tag to republish (vX.Y.Z or component-vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    uses: jr200-labs/github-action-templates/.github/workflows/publish_helm_oci.yaml@master
+    with:
+      release-tag: ${{ github.event.client_payload['release-tag'] || inputs.release-tag }}
+      runner: ${{ fromJSON(vars.RUNNER_PROFILES)[vars.RUNNER_PROFILE].default }}

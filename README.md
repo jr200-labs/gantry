@@ -103,9 +103,23 @@ ConfigMaps without creating a second run for Git changes. Verification
 requires a matching attempt and passing Helm tests. A failed rollback
 requires operator intervention. Version requests must match Git values.
 
+Run `helm dependency build charts/application` before rendering the example.
 Render examples/third-service.yaml with charts/application and a digest
 pinned image. The image needs startup, readiness and liveness endpoints.
-Use the shared _delivery.tpl helpers for applications with custom pod specs.
+For custom pod specs, add gantry-lib to your Chart.yaml dependencies using
+the numeric version of a published release.
+
+```yaml
+dependencies:
+  - name: gantry-lib
+    version: "0.2.4"
+    repository: oci://ghcr.io/jr200-labs/charts
+```
+
+Run `helm dependency build` in your chart. Call `{{ include "delivery.checks" . }}`
+at the top level and use `delivery.strategy` with profile and replicas as in
+charts/application. The library emits no resources on its own. The reference
+chart resolves the same library from the working tree for offline development.
 Delivery checks require the independent verifier and per-application TLS client certificates.
 The pre-upgrade Job pulls the exact candidate with the configured image
 pull secrets. The current probe requires /bin/sh and an executable at
@@ -121,8 +135,9 @@ Never install replacement probes before the matching server is available.
 
 Run `scripts/package-charts.sh /tmp/delivery-artifacts` on a clean checkout
 to prepare independently versioned Helm archives, the API, the Git revision
-and checksums. Publish the reviewed archives with Helm OCI tooling in the
-release environment. The Git renderer consumes the same chart sources at
+and checksums. The shared helm-oci workflow publishes charts/gantry-lib
+with the release version on release-published. After the first publication
+make the GHCR chart package public and check an anonymous Helm pull. The Git renderer consumes the same chart sources at
 the recorded revision. A change to the controller image alone does not
 require a new application chart version.
 
