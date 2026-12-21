@@ -13,15 +13,31 @@ spec:
     - name: v1alpha1
       served: true
       storage: true
+      subresources: {status: {}}
       schema:
         openAPIV3Schema:
           type: object
           required: [spec]
           properties:
+            status:
+              type: object
+              properties:
+                observedGeneration: {type: integer, format: int64}
+                verifiedGeneration: {type: integer, format: int64}
+                verifiedRevision: {type: integer, format: int64}
+                state: {type: string}
+                policyFingerprint: {type: string}
+                imageFingerprint: {type: string}
             spec:
               type: object
               required: [strategy, verification]
               properties:
+                fingerprints:
+                  type: object
+                  description: Both checks default to enabled. Disable independently.
+                  properties:
+                    policy: {type: boolean}
+                    image: {type: boolean}
                 strategy:
                   type: string
                   enum: [single-writer, worker, rolling]

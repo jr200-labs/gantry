@@ -69,8 +69,8 @@ impl Reconciler<'_> {
             for object in self.kube.list(crate::delivery::POLICIES, None, &[]).await? {
                 let ns = string(&object, "/metadata/namespace");
                 let name = string(&object, "/metadata/name");
-                let policy = &crate::delivery::evidence::fingerprint(&object);
-                let observed = crate::delivery::evidence::record(self.kube, ns, name, policy).await;
+                let observed =
+                    crate::delivery::evidence::record(self.kube, ns, name, &object).await;
                 self.metrics.set(
                     "gantry_observation_available",
                     &[("namespace", ns), ("release", name)],

@@ -2,6 +2,18 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
+    "fingerprints": {
+      "type": "object",
+      "properties": {
+        "policy": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
     "strategy": {
       "type": "string",
       "enum": [

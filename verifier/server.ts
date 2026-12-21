@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import {
   authorized,
   inspectDeployment,
+  matchesImage,
   readPolicy,
   validate,
   repairAllowed,
@@ -38,7 +39,7 @@ export async function check(
     (body as Partial<Attempt> | null)?.step !== "arm"
   )
     return 409;
-  const decision = validate(body, prior);
+  const decision = validate(body, prior, target.requireDigest);
   if (decision) return decision;
   const { step, revision, candidate } = body as Attempt;
   // Restore also has a mandatory 30s observation window.
@@ -100,7 +101,7 @@ export async function check(
     target,
     prior,
     false,
-    !prior?.previous?.endsWith("@" + candidate),
+    !matchesImage(prior?.previous, candidate),
     signal,
   );
   signal.throwIfAborted();
@@ -208,7 +209,6 @@ export function createVerifier(
   server.on("close", () => clearInterval(timer));
   return server;
 }
-import { createHash } from "node:crypto";
 export function canonical(value: unknown): string {
   return JSON.stringify(value, (_, v) =>
     v && typeof v === "object" && !Array.isArray(v)
@@ -226,10 +226,15 @@ export async function resolveTarget(
   read = readPolicy,
 ) {
   const [, namespace, name] = path.split("/");
-  const { spec, url } = await read(namespace, name);
+  const { spec, url, pin } = await read(namespace, name);
   if (!["single-writer", "worker", "rolling"].includes(spec.strategy))
     throw Error("unsupported strategy");
-  const pin = createHash("sha256").update(canonical(spec)).digest("hex");
+  if (
+    spec.fingerprints?.policy === false
+      ? pin !== "disabled"
+      : !/^[a-f0-9]{64}$/.test(pin)
+  )
+    throw Error("invalid policy status");
   const request = body as { policy?: string; step?: string } | null;
   // Restore is issued by the previous chart with its previous policy pin.
   if (request?.step !== "restore" && request?.policy !== pin)
@@ -241,7 +246,8 @@ export async function resolveTarget(
   return {
     ...target,
     strategy: spec.strategy,
-    identity: canonical([pin, url]),
+    requireDigest: spec.fingerprints?.image !== false,
+    identity: canonical([pin, url, spec]),
   };
 }
 if (process.argv[1] === import.meta.filename)

@@ -9,6 +9,12 @@ const path = new URL(
 );
 const schema = z.toJSONSchema(
   z.strictObject({
+    fingerprints: z
+      .strictObject({
+        policy: z.boolean().optional(),
+        image: z.boolean().optional(),
+      })
+      .optional(),
     strategy: z.enum(["single-writer", "worker", "rolling"]),
     verification: profiles.element.shape.verification,
   }),

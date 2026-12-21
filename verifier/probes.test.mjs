@@ -162,7 +162,14 @@ test("policy lookup binds the hook to the exact app checks and infra endpoint", 
     .digest("hex");
   const read = async (namespace, name) => {
     assert.deepEqual([namespace, name], ["apps", "demo"]);
-    return { spec, url: demo.url };
+    return {
+      spec,
+      url: demo.url,
+      pin:
+        spec.verification.checks[0].http.path === "/readyz"
+          ? policy
+          : "b".repeat(64),
+    };
   };
   const target = await resolveTarget(
     "/apps/demo",

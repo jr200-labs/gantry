@@ -131,9 +131,9 @@ path of an isolated export containing delivery/generated/releases.yaml,
 applications/*.yaml and clusters/prod/{services,secrets}.yaml, then run tests/admission.sh. Run the script again
 without this variable to exercise the status and restart scenarios.
 
-Managed single-writer targets expose deployment.image.tag and the digest
-in deliveryChecks.candidate. The image or deliveryImage value includes
-both the tag and digest. A successful manual request needs the same Helm
+The operator reads the application image from inline HelmRelease values
+(image or deliveryImage). If deployment.image.tag is set it must agree with
+the reference. A successful manual request needs the same Helm
 attempt and a ready Deployment with unchanged identity for 30 seconds.
 Track gantry_release_verified and gantry_observation_available
 by namespace and release. Check the Helm revision, configDigest, request marker,
@@ -171,17 +171,35 @@ spec:
       - http: {path: /readyz}
 ```
 
-Validate spec with config/gantrypolicy-spec.schema.json. Generate the lowercase
-SHA-256 of compact, recursively key-sorted UTF-8 JSON of spec. Set both the
-HelmRelease annotation `gantry.jr200-labs.github.io/policy` and deliveryChecks.policy
-to this digest and use spec.strategy as the application chart profile. Changing
-the policy must change Helm values to trigger a new test. The verifier resolves
-the policy after authenticating the client and rejects stale hooks. A restore
-uses the prior chart and must match the armed baseline.
+Validate spec with config/gantrypolicy-spec.schema.json. Both fingerprint
+settings default to true and can be disabled independently.
+
+- `spec.fingerprints.policy` hashes the sorted policy spec in Rust. Changing
+  checks triggers a new Helm test even if the application image stays the same.
+  With false, checks still run on releases, but editing checks alone does
+  not trigger another test or attest the new policy generation.
+- `spec.fingerprints.image` requires a SHA-256 digest on the application
+  image. With false, hooks compare the full image reference exactly. A
+  reused tag cannot establish content identity. Keep the verifier pinned.
+
+Install the binding chart and set the last required HelmRelease
+`spec.valuesFrom` entry to `{kind: ConfigMap, name: sample-gantry-values}`
+for a release named sample. The binding creates this watched ConfigMap.
+The operator writes values.yaml and updates GantryPolicy status. Leave
+policy, strategy, candidate and requireDigest out of inline deliveryChecks.
+Keep enabled, verifier image and pull secrets inline. An empty projection
+blocks rendering until the operator has observed the policy.
+
+Check status.state, observedGeneration and verifiedRevision. With tracking
+enabled, verifiedGeneration and imageFingerprint record successful evidence.
+The verifier rejects stale policy status. Keep the successful test Job until
+the next test so the operator can match its revision and settings even when
+the HelmRelease generation stays unchanged. A restore uses the prior chart
+and must match the armed baseline.
 
 Use one reviewed origin per target, either http://NAME.NAMESPACE.svc:PORT
 or an HTTPS origin on port 443. Paths start with a single slash. The release
-hook supplies only a step, revision, policy digest and image digest. All configured checks
+hook supplies only a step, revision, policy marker and image identity. All configured checks
 must pass. Network checks run first, then browser checks. The hook budget
 defaults to 90s and accepts 1s through 120s. Restore adds a mandatory
 30-second observation window. Failed network checks get two retries with
