@@ -1,0 +1,24 @@
+---
+title: Choose your checks
+description: "Start with the first thing someone would notice if your app broke."
+---
+
+## Can people open the page?
+
+For a simple website, ask Gantry to open the home page and check that the site answers. If a blank page would still count as a problem, pick something people should see, such as a **Book a table** button. Gantry can open the page in a browser and look for it.
+
+## Can people carry on where they left off?
+
+If people often leave your app open, ask Gantry to keep a window open during the update. You can check whether the page had to reload, whether the test user stayed signed in, or whether live updates started coming through again.
+
+[Try the chat example](example.qmd)
+
+## What if the app has no screen?
+
+Think about what another app needs from it. A timetable service might answer a request even when it has no information to share. Ask Gantry to check that the reply says the timetable is ready.
+
+## How much does a pass tell me?
+
+A pass covers only the things you asked Gantry to try. Finding the **Book a table** button tells you that people can see it. It tells you nothing about whether the restaurant received a booking.
+
+If Gantry couldn't finish a check, treat the result as unknown. Find out which step stopped and repeat the check before relying on the update.

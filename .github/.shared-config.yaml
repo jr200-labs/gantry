@@ -7,3 +7,4 @@ workflows:
   - docker
   - rust-release-image
   - helm-oci
+  - quarto-docs

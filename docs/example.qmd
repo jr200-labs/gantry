@@ -1,0 +1,56 @@
+---
+title: "Will the chat keep up?"
+description: "Follow one conversation through an app update."
+---
+
+Imagine a team using a chat app to plan lunch. Sam asks where to meet. While Sam waits for a reply, the team looking after the app installs an update.
+
+## Before the update
+
+Gantry opens its own test window and checks that messages are coming through. It leaves that window open. It doesn't need to read Sam's conversation.
+
+## After the update
+
+Gantry checks the same window again. It also opens a fresh one. Try each outcome below to see why the difference matters.
+
+```{=html}
+<div class="demo">
+<fieldset><legend>What happens to the next message?</legend>
+<label><input type="radio" name="outcome" value="both" checked> Both windows get it</label>
+<label><input type="radio" name="outcome" value="fresh"> Only the new window gets it</label>
+<label><input type="radio" name="outcome" value="neither"> Neither window gets it</label>
+</fieldset>
+<div aria-live="polite" aria-atomic="true">
+<div class="windows">
+<div><strong>Already open</strong><span id="held">Meet at noon?</span></div>
+<div><strong>New window</strong><span id="fresh">Meet at noon?</span></div>
+</div>
+<p id="result">Both checks pass. People can keep chatting without refreshing.</p>
+</div>
+</div>
+<script>
+const outcomes = {
+ both: 'Both checks pass. People can keep chatting without refreshing.',
+ fresh: 'The original window stopped receiving messages. Opening a new window alone would have missed this problem.',
+ neither: 'Both checks fail. Check whether the app can send and receive messages at all.'
+};
+document.querySelector('.demo').addEventListener('change', event => {
+ const choice = event.target.value;
+ for (const id of ['held', 'fresh']) {
+   const received = choice === 'both' || choice === id;
+   const bubble = document.getElementById(id);
+   bubble.textContent = received ? 'Meet at noon?' : 'No new message';
+   bubble.classList.toggle('missing', !received);
+ }
+ document.getElementById('result').textContent = outcomes[choice];
+});
+</script>
+```
+
+This example uses made-up messages. In a real check, Gantry can look for new activity without checking the words in a message.
+
+## If a check fails
+
+Gantry reports the failure. Your update tools decide whether to bring back the previous version. If they do, Gantry checks that version again before reporting that it works.
+
+[Choose checks for your app](checks.qmd)
