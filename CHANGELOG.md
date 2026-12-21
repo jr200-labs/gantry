@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.4](https://github.com/jr200-labs/gantry/compare/gantry-v0.2.3...gantry-v0.2.4) (2026-12-21)
+
+
+### Features
+
+* **deps:** update dependency @types/node to v26 ([#9](https://github.com/jr200-labs/gantry/issues/9)) ([58314b3](https://github.com/jr200-labs/gantry/commit/58314b353e08115f9a6b62bb803eb0c25e571f8b))
+
+
+### Bug Fixes
+
+* **charts:** distribute delivery helpers as a shared Helm library ([#15](https://github.com/jr200-labs/gantry/issues/15)) ([f37654d](https://github.com/jr200-labs/gantry/commit/f37654d5baddea39861812e262ba879e344c00a4))
+
 ## [0.2.3](https://github.com/jr200-labs/gantry/compare/gantry-v0.2.2...gantry-v0.2.3) (2026-12-21)
 
 
