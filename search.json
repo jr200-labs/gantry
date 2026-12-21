@@ -1,0 +1,72 @@
+[
+  {
+    "objectID": "index.html#a-page-can-open-and-still-be-broken",
+    "href": "index.html#a-page-can-open-and-still-be-broken",
+    "title": "Gantry",
+    "section": "A page can open and still be broken",
+    "text": "A page can open and still be broken\nYou update a chat app. Anyone opening it for the first time sees the latest messages. People who already had it open see nothing new until they refresh. How would you spot that?\nGantry can keep a window open through the update and wait for a new message. It can also open a second window to see what a new visitor sees.\nChoose what to check"
+  },
+  {
+    "objectID": "example.html",
+    "href": "example.html",
+    "title": "Will the chat keep up?",
+    "section": "",
+    "text": "Imagine a team using a chat app to plan lunch. Sam asks where to meet. While Sam waits for a reply, the team looking after the app installs an update."
+  },
+  {
+    "objectID": "example.html#before-the-update",
+    "href": "example.html#before-the-update",
+    "title": "Will the chat keep up?",
+    "section": "Before the update",
+    "text": "Before the update\nGantry opens its own test window and checks that messages are coming through. It leaves that window open. It doesn’t need to read Sam’s conversation."
+  },
+  {
+    "objectID": "example.html#after-the-update",
+    "href": "example.html#after-the-update",
+    "title": "Will the chat keep up?",
+    "section": "After the update",
+    "text": "After the update\nGantry checks the same window again. It also opens a fresh one. Try each outcome below to see why the difference matters.\n\nWhat happens to the next message?\n Both windows get it\n Only the new window gets it\n Neither window gets it\n\n\n\nAlready openMeet at noon?\nNew windowMeet at noon?\n\nBoth checks pass. People can keep chatting without refreshing.\n\n\n\nThis example uses made-up messages. In a real check, Gantry can look for new activity without checking the words in a message."
+  },
+  {
+    "objectID": "example.html#if-a-check-fails",
+    "href": "example.html#if-a-check-fails",
+    "title": "Will the chat keep up?",
+    "section": "If a check fails",
+    "text": "If a check fails\nGantry reports the failure. Your update tools decide whether to bring back the previous version. If they do, Gantry checks that version again before reporting that it works.\nChoose checks for your app"
+  },
+  {
+    "objectID": "checks.html",
+    "href": "checks.html",
+    "title": "Choose your checks",
+    "section": "",
+    "text": "For a simple website, ask Gantry to open the home page and check that the site answers. If a blank page would still count as a problem, pick something people should see, such as a Book a table button. Gantry can open the page in a browser and look for it."
+  },
+  {
+    "objectID": "checks.html#can-people-open-the-page",
+    "href": "checks.html#can-people-open-the-page",
+    "title": "Choose your checks",
+    "section": "",
+    "text": "For a simple website, ask Gantry to open the home page and check that the site answers. If a blank page would still count as a problem, pick something people should see, such as a Book a table button. Gantry can open the page in a browser and look for it."
+  },
+  {
+    "objectID": "checks.html#can-people-carry-on-where-they-left-off",
+    "href": "checks.html#can-people-carry-on-where-they-left-off",
+    "title": "Choose your checks",
+    "section": "Can people carry on where they left off?",
+    "text": "Can people carry on where they left off?\nIf people often leave your app open, ask Gantry to keep a window open during the update. You can check whether the page had to reload, whether the test user stayed signed in, or whether live updates started coming through again.\nTry the chat example"
+  },
+  {
+    "objectID": "checks.html#what-if-the-app-has-no-screen",
+    "href": "checks.html#what-if-the-app-has-no-screen",
+    "title": "Choose your checks",
+    "section": "What if the app has no screen?",
+    "text": "What if the app has no screen?\nThink about what another app needs from it. A timetable service might answer a request even when it has no information to share. Ask Gantry to check that the reply says the timetable is ready."
+  },
+  {
+    "objectID": "checks.html#how-much-does-a-pass-tell-me",
+    "href": "checks.html#how-much-does-a-pass-tell-me",
+    "title": "Choose your checks",
+    "section": "How much does a pass tell me?",
+    "text": "How much does a pass tell me?\nA pass covers only the things you asked Gantry to try. Finding the Book a table button tells you that people can see it. It tells you nothing about whether the restaurant received a booking.\nIf Gantry couldn’t finish a check, treat the result as unknown. Find out which step stopped and repeat the check before relying on the update."
+  }
+]
