@@ -1,4 +1,4 @@
-# Gantry
+# Gantry · [MIT licence](LICENSE)
 
 The operator processes namespaced DeliveryRun requests independently of the
 applications being upgraded. Flux owns release reconciliation and Helm
