@@ -2,6 +2,9 @@ module(name = "gantry")
 
 include("//:.shared/rust-toolchain.MODULE.bazel")
 
+# Keep the shared toolchain inputs in sync while selecting Gantry's rules_rust version.
+single_version_override(module_name = "rules_rust", version = "0.76.1")
+
 crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
 crate.from_cargo(
     name = "crates",

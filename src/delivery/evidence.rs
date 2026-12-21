@@ -151,13 +151,12 @@ pub async fn checked(kube: &Kubernetes, hr: &Value, policy: &Value) -> Result<Va
 }
 
 pub fn fingerprint(policy: &Value) -> String {
-    use sha2::{Digest, Sha256};
     if !policy["metadata"]["deletionTimestamp"].is_null() || !policy["spec"].is_object() {
         return String::new();
     }
     let mut spec = policy["spec"].clone();
     spec.sort_all_objects();
-    format!("{:x}", Sha256::digest(spec.to_string().as_bytes()))
+    super::sha256_hex(spec.to_string().as_bytes())
 }
 
 #[test]

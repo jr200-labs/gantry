@@ -4,6 +4,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::kubernetes::{self, Kubernetes, Resource};
 
@@ -17,6 +18,13 @@ pub const POLICIES: Resource =
     Resource::new("gantry.jr200-labs.github.io", "v1alpha1", "gantrypolicies");
 pub const RUNS: Resource = Resource::new("gantry.jr200-labs.github.io", "v1alpha1", "deliveryruns");
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(600);
+
+fn sha256_hex(value: &[u8]) -> String {
+    Sha256::digest(value)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]

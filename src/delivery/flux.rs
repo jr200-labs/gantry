@@ -9,7 +9,6 @@ pub use release::release;
 use chrono::{SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 use super::workload::DEPLOYMENTS;
 use super::{Error, Progress, Receipt, Reference, State, Target, integer, string};
@@ -251,7 +250,7 @@ pub(super) fn go_json_digest(mut value: Value) -> String {
 }
 
 fn sha256(value: &[u8]) -> String {
-    format!("sha256:{:x}", Sha256::digest(value))
+    format!("sha256:{}", super::sha256_hex(value))
 }
 
 fn condition<'a>(object: &'a Value, kind: &str) -> (bool, &'a str) {
