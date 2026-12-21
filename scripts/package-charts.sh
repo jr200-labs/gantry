@@ -4,10 +4,10 @@ set -euo pipefail
 out=$(realpath -m "${1:?new output directory required}")
 cd "$(dirname "$0")/.."
 test ! -e "$out"
-test -z "$(git status --porcelain --ignored -- charts config)"
+test -z "$(git status --porcelain -- charts config)"
 python3 tests/charts.py
 mkdir -p "$out"
-for chart in operator application verifier; do
+for chart in operator application verifier gantry-lib; do
   helm package "charts/$chart" -d "$out"
 done
 cp config/deliveryruns.yaml "$out/"

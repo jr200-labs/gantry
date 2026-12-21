@@ -1,0 +1,7 @@
+apiVersion: v2
+name: gantry-lib
+type: library
+description: Deployment strategies and release verification hooks for Gantry
+version: 0.1.0
+sources:
+  - https://github.com/jr200-labs/gantry
