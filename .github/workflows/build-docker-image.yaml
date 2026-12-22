@@ -3,7 +3,12 @@
 name: build-docker-image
 run-name: ${{ github.event.client_payload['release-tag'] || format('{0} by @{1}', github.event_name, github.actor) }}
 
-# Called per release component, by legacy dispatch or manually for dev builds.
+# Triggered by `release-published` repository_dispatch from
+# release-please.yaml when a tag is cut, or manually via
+# workflow_dispatch for ad-hoc dev builds. The single
+# release-published event type is used by every artifact-publishing
+# workflow so this caller can be a verbatim copy across repos.
+#
 # Multi-image support (JRL-39): consumers with more than one
 # Dockerfile, or a single Dockerfile at a non-default path, list
 # variants in `.github/images.yaml`. Each entry takes:
@@ -39,11 +44,6 @@ run-name: ${{ github.event.client_payload['release-tag'] || format('{0} by @{1}'
 # the per-job docker-container builder and external caches.
 
 on:
-  workflow_call:
-    inputs:
-      release:
-        required: true
-        type: string
   repository_dispatch:
     types: [release-published]
   workflow_dispatch:
@@ -82,10 +82,18 @@ permissions:
   id-token: write
 
 env:
-  GAT_MANAGED_CACHE: 'true'
+  GAT_MANAGED_CACHE: ${{ vars.GAT_MANAGED_CACHE == 'true' || vars.DOCKER_STAGING_OIDC_REGISTRY != '' }}
 
 jobs:
+  configure:
+    uses: jr200-labs/github-action-templates/.github/workflows/preconfigure.yaml@master
+    with:
+      event_name: ${{ toJson(github.event_name) }}
+      event: ${{ toJson(github.event) }}
+      runner: ${{ fromJSON(vars.RUNNER_PROFILES)[vars.RUNNER_PROFILE].default }}
+
   discover-images:
+    needs: configure
     permissions:
       actions: read
       contents: read
@@ -97,7 +105,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ fromJSON(inputs.release || '{}').sha || github.event.client_payload.checkout-ref || inputs.checkout-ref }}
+          ref: ${{ fromJson(needs.configure.outputs.context).checkout-ref }}
           sparse-checkout: |
             .github/images.yaml
           sparse-checkout-cone-mode: false
@@ -105,15 +113,10 @@ jobs:
       # runner-images >= v0.4.0, JRL-39). Installing it via the
       # mikefarah/yq action doesn't put the binary on PATH — that
       # action is a docker container action for running yq commands.
-      - name: Resolve approved repository storage
-        uses: jr200-labs/github-action-templates/actions/resolve-storage-policy@org-channel-2
-        with:
-          local-only: ${{ vars.GAT_MANAGED_CACHE == 'true' || vars.DOCKER_STAGING_OIDC_REGISTRY != '' }}
       - id: gen
         env:
-          RELEASE_SHA: ${{ fromJSON(inputs.release || '{}').sha }}
           REPO_NAME: ${{ github.event.repository.name }}
-          RELEASE_COMPONENT: ${{ fromJSON(inputs.release || '{}').component || github.event.client_payload.component || '' }}
+          RELEASE_COMPONENT: ${{ fromJson(needs.configure.outputs.context).component || '' }}
         run: |
           set -euo pipefail
           if [ -f .github/images.yaml ]; then
@@ -136,7 +139,7 @@ jobs:
             MATRIX=$(jq -nc --arg name "$REPO_NAME" '{include: [{name: $name, dockerfile: ""}]}')
           fi
           MATRIX=$(jq -c '.include |= map(del(."verified-architecture", ."verified-digest", ."verified-source"))' <<<"$MATRIX")
-          if [[ -z "$RELEASE_SHA" && "$GITHUB_EVENT_NAME" != repository_dispatch ]] && jq -e 'any(.include[]; has("ci-smoke-target"))' <<<"$MATRIX" >/dev/null; then
+          if [[ "$GITHUB_EVENT_NAME" != repository_dispatch ]] && jq -e 'any(.include[]; has("ci-smoke-target"))' <<<"$MATRIX" >/dev/null; then
             echo "::error::Release Rust images through the verified release dispatch."
             exit 1
           fi
@@ -145,48 +148,48 @@ jobs:
 
       - name: Promote verified release images
         id: promote
-        if: inputs.release != '' || github.event_name == 'repository_dispatch'
-        uses: jr200-labs/github-action-templates/actions/promote-docker-candidate@org-channel-2
+        if: github.event_name == 'repository_dispatch'
+        uses: jr200-labs/github-action-templates/actions/promote-docker-candidate@master
         with:
-          staging-password: ${{ runner.environment == 'self-hosted' && secrets.DOCKER_STAGING_READ_PASSWORD || '' }}
+          staging-password: ${{ secrets.DOCKER_STAGING_READ_PASSWORD }}
         env:
-          DOCKER_STAGING_REGISTRY: ${{ vars.RUNNER_PROFILE != 'github-hosted' && (vars.DOCKER_STAGING_OIDC_REGISTRY || vars.DOCKER_STAGING_REGISTRY) || '' }}
-          DOCKER_STAGING_OIDC: ${{ vars.RUNNER_PROFILE != 'github-hosted' && vars.DOCKER_STAGING_OIDC_REGISTRY != '' }}
+          DOCKER_STAGING_REGISTRY: ${{ (vars.DOCKER_STAGING_OIDC_REGISTRY || vars.DOCKER_STAGING_REGISTRY) || '' }}
+          DOCKER_STAGING_OIDC: ${{ vars.DOCKER_STAGING_OIDC_REGISTRY != '' }}
           DOCKER_STAGING_READ_USER: ${{ vars.DOCKER_STAGING_READ_USER }}
           IMAGE_MATRIX: ${{ steps.gen.outputs.matrix }}
-          RELEASE_SHA: ${{ fromJSON(inputs.release || '{}').sha || github.event.client_payload.sha || '' }}
-          RELEASE_PLATFORMS: ${{ fromJSON(inputs.release || '{}').platforms || github.event.client_payload.platforms || inputs.platforms || vars.DOCKER_IMAGE_PLATFORMS || '' }}
+          RELEASE_SHA: ${{ fromJson(needs.configure.outputs.context).sha || '' }}
+          RELEASE_PLATFORMS: ${{ fromJson(needs.configure.outputs.context).platforms || vars.DOCKER_IMAGE_PLATFORMS || '' }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
 
   main:
-    needs: discover-images
+    needs: [configure, discover-images]
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.discover-images.outputs.matrix) }}
-    uses: jr200-labs/github-action-templates/.github/workflows/build_docker_image_multiplatform.yaml@org-channel-2
+    uses: jr200-labs/github-action-templates/.github/workflows/build_docker_image_multiplatform.yaml@master
     with:
-      checkout-ref: ${{ fromJSON(inputs.release || '{}').sha || github.event.client_payload.checkout-ref || inputs.checkout-ref }}
+      checkout-ref: ${{ fromJson(needs.configure.outputs.context).checkout-ref }}
       registry_name: ghcr.io
       image_name: ${{ github.repository_owner }}/${{ matrix.name }}
       dockerfile: ${{ matrix.dockerfile }}
       context: ${{ matrix.context || '.' }}
       build-contexts: ${{ matrix.build_contexts || '' }}
       build-args: ${{ github.event.inputs.build-args || '' }}
-      tag: ${{ inputs.release && format('v{0}', fromJSON(inputs.release || '{}').version) || github.event.client_payload.tag || inputs.tag }}
-      source-sha: ${{ fromJSON(inputs.release || '{}').sha || github.event.client_payload.sha || '' }}
+      tag: ${{ fromJson(needs.configure.outputs.context).tag }}
+      source-sha: ${{ fromJson(needs.configure.outputs.context).sha || '' }}
       verified-architecture: ${{ matrix.verified-architecture || '' }}
       verified-digest: ${{ matrix.verified-digest || '' }}
       verified-source: ${{ matrix.verified-source || '' }}
-      staging-registry: ${{ vars.RUNNER_PROFILE != 'github-hosted' && (vars.DOCKER_STAGING_OIDC_REGISTRY || vars.DOCKER_STAGING_REGISTRY) || '' }}
-      staging-oidc: ${{ vars.RUNNER_PROFILE != 'github-hosted' && vars.DOCKER_STAGING_OIDC_REGISTRY != '' }}
+      staging-registry: ${{ (vars.DOCKER_STAGING_OIDC_REGISTRY || vars.DOCKER_STAGING_REGISTRY) || '' }}
+      staging-oidc: ${{ vars.DOCKER_STAGING_OIDC_REGISTRY != '' }}
       staging-reader: ${{ vars.DOCKER_STAGING_READ_USER }}
       success-tag-prefix: ${{ matrix.success-tag-prefix || '' }}
-      platforms: ${{ fromJSON(inputs.release || '{}').platforms || github.event.client_payload.platforms || inputs.platforms || vars.DOCKER_IMAGE_PLATFORMS || '' }}
+      platforms: ${{ fromJson(needs.configure.outputs.context).platforms || vars.DOCKER_IMAGE_PLATFORMS || '' }}
       runner: ${{ fromJSON(vars.RUNNER_PROFILES)[vars.RUNNER_PROFILE].heavy || fromJSON(vars.RUNNER_PROFILES)[vars.RUNNER_PROFILE].default }}
     secrets:
       registry_username: ${{ github.actor }}
       registry_token: ${{ secrets.GITHUB_TOKEN }}
-      staging_read_password: ${{ vars.RUNNER_PROFILE != 'github-hosted' && secrets.DOCKER_STAGING_READ_PASSWORD || '' }}
+      staging_read_password: ${{ secrets.DOCKER_STAGING_READ_PASSWORD }}
       # GitHub App auth for cloning private git deps at build time
       # (e.g. uv sync over `pkg @ git+https://github.com/<org>/<repo>`).
       # The reusable mints an installation token and writes /tmp/.netrc
@@ -204,15 +207,15 @@ jobs:
         ghcr_token=${{ secrets.GITHUB_TOKEN }}
 
   notify-renovate:
-    needs: [main]
+    needs: [configure, main]
     if: github.event_name == 'repository_dispatch'
-    uses: jr200-labs/github-action-templates/.github/workflows/notify_artifact_published.yaml@org-channel-2
+    uses: jr200-labs/github-action-templates/.github/workflows/notify_artifact_published.yaml@master
     with:
-      checkout-ref: ${{ github.event.client_payload.checkout-ref }}
+      checkout-ref: ${{ fromJson(needs.configure.outputs.context).checkout-ref }}
       publisher: docker
-      component: ${{ github.event.client_payload.component || '.' }}
-      version: ${{ github.event.client_payload.tag }}
-      source-sha: ${{ github.event.client_payload.sha || '' }}
+      component: ${{ fromJson(needs.configure.outputs.context).component || '.' }}
+      version: ${{ fromJson(needs.configure.outputs.context).tag }}
+      source-sha: ${{ fromJson(needs.configure.outputs.context).sha || '' }}
       dispatch-client-id: ${{ vars.RENOVATE_DISPATCH_CLIENT_ID || vars.INTEGRATION_CLIENT_ID }}
       runner: ${{ fromJSON(vars.RUNNER_PROFILES)[vars.RUNNER_PROFILE].default }}
     secrets:
