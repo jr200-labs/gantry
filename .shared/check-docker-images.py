@@ -122,7 +122,8 @@ def verify_rust(config, entries):
     revision = checkout_revision()
     directory = os.environ.get('GAT_DOCKER_RELEASE_CANDIDATES')
     registry = os.environ.get('GAT_DOCKER_STAGING_REGISTRY')
-    if directory and (not registry or revision != os.environ.get('GITHUB_SHA')):
+    hosted = os.environ.get('GAT_HOSTED_ARTIFACT') == 'true'
+    if directory and ((not hosted and not registry) or revision != os.environ.get('GITHUB_SHA')):
         raise ValueError('Rust publication requires Zot and the exact checkout SHA')
     root = str(Path.cwd())
     secrets = bazel_cache_secrets()
@@ -168,9 +169,13 @@ def verify_rust(config, entries):
             if not destination:
                 raise ValueError('Invalid native release platform or revision')
             path, arch = destination
-            ref = staging_image_ref(registry, os.environ['GITHUB_REPOSITORY'], entry['name'], revision, arch)
-            image.update(tags=[ref], output=['type=registry,oci-mediatypes=true'],
-                         labels={'org.opencontainers.image.revision': revision,
+            ref = None
+            if hosted:
+                image.update(output=[f'type=oci,tar=false,dest={path}/image'])
+            else:
+                ref = staging_image_ref(registry, os.environ['GITHUB_REPOSITORY'], entry['name'], revision, arch)
+                image.update(tags=[ref], output=['type=registry,oci-mediatypes=true'])
+            image.update(labels={'org.opencontainers.image.revision': revision,
                                  'org.opencontainers.image.source': os.environ['GITHUB_SERVER_URL'] + '/'
                                  + os.environ['GITHUB_REPOSITORY']},
                          attest=['type=provenance,disabled=true', 'type=sbom,disabled=true'])
@@ -191,10 +196,11 @@ def verify_rust(config, entries):
         digest = results[key]['containerimage.digest']
         if not re.fullmatch(r'sha256:[a-f0-9]{64}', digest):
             raise ValueError('Invalid verified digest')
-        receipt = staging_receipt_ref(ref, os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT'])
         (path / 'proof.json').write_text(json.dumps(dict(name=name, architecture=arch,
                                                        revision=revision, digest=digest)))
-        receipts.append((path, receipt))
+        if ref:
+            receipt = staging_receipt_ref(ref, os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT'])
+            receipts.append((path, receipt))
     for path, receipt in receipts:
         subprocess.run(['oras', 'push', receipt, '--artifact-type', 'application/vnd.gat.release-proof.v1+json',
                         'proof.json:application/json'], cwd=path, check=True)
