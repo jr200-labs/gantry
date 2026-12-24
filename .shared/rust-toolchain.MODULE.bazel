@@ -1,6 +1,6 @@
 # Rust and GCC versions shared with the GAT Rust builder.
 bazel_dep(name = "gcc_toolchain", version = "0.13.0")
-bazel_dep(name = "rules_rust", version = "0.76.1")
+bazel_dep(name = "rules_rust", version = "0.76.2")
 
 gcc = use_extension("@gcc_toolchain//toolchain:module_extensions.bzl", "gcc_toolchains")
 gcc.toolchain(name = "gcc_linux_x86_64", target_arch = "x86_64")

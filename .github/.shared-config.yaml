@@ -8,4 +8,5 @@ workflows:
   - rust-release-image
   - helm-oci
   - quarto-docs
-caller-ref: shared-v0.1.164
+caller-ref: shared-v0.1.171
+docker-use-channel: true
