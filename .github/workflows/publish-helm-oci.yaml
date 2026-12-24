@@ -26,7 +26,7 @@ jobs:
     permissions:
       contents: write
       packages: write
-    uses: jr200-labs/github-action-templates/.github/workflows/publish_helm_oci.yaml@shared-v0.1.162
+    uses: jr200-labs/github-action-templates/.github/workflows/publish_helm_oci.yaml@org-channel-2
     with:
       inline-release: ${{ inputs.release }}
       release-tag: ${{ fromJSON(inputs.release).tag_name }}
@@ -34,7 +34,7 @@ jobs:
 
   publish:
     if: inputs.release == '' || !fromJSON(inputs.release).inline
-    uses: jr200-labs/github-action-templates/.github/workflows/publish_helm_oci.yaml@shared-v0.1.162
+    uses: jr200-labs/github-action-templates/.github/workflows/publish_helm_oci.yaml@org-channel-2
     with:
       release-tag: ${{ fromJSON(inputs.release || '{}').tag_name || github.event.client_payload['release-tag'] || inputs.release-tag }}
       runner: ${{ fromJSON(vars.RUNNER_PROFILES)[vars.RUNNER_PROFILE].default }}

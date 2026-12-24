@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   ci:
-    uses: jr200-labs/github-action-templates/.github/workflows/ci_docker.yaml@shared-v0.1.162
+    uses: jr200-labs/github-action-templates/.github/workflows/ci_docker.yaml@shared-v0.1.164
     with:
       runner: ${{ fromJSON(vars.RUNNER_PROFILES)[vars.RUNNER_PROFILE].heavy || fromJSON(vars.RUNNER_PROFILES)[vars.RUNNER_PROFILE].default }}
     secrets:
