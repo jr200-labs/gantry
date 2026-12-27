@@ -29,7 +29,9 @@ export async function check(
   target: Target,
   body: unknown,
   inspect = inspectDeployment,
+  shutdown?: AbortSignal,
 ) {
+  shutdown?.throwIfAborted();
   const key = target.namespace + "/" + target.name;
   const prior = states.get(key);
 
@@ -43,10 +45,11 @@ export async function check(
   if (decision) return decision;
   const { step, revision, candidate } = body as Attempt;
   // Restore also has a mandatory 30s observation window.
-  const signal = AbortSignal.timeout(
+  const timeout = AbortSignal.timeout(
     parseInt(target.verification.timeout, 10) * 1000 +
       (step === "restore" ? 30000 : 0),
   );
+  const signal = shutdown ? AbortSignal.any([timeout, shutdown]) : timeout;
   const inspectCurrent = (digest?: string) => inspect(target, digest, signal);
   if (step === "restore") {
     // A rollback hook comes from the previous chart, not the failed revision.
@@ -92,6 +95,10 @@ export async function check(
     }
     if (!state.repair) await browsers(target, state, true, false, signal);
     await close(prior);
+    if (signal.aborted) {
+      await close(state);
+      signal.throwIfAborted();
+    }
     states.set(key, state);
     return 204;
   }
@@ -108,6 +115,7 @@ export async function check(
   await inspectCurrent(candidate);
   signal.throwIfAborted();
   await close(prior);
+  signal.throwIfAborted();
   states.set(key, {
     revision: step === "restore" ? prior!.revision : revision,
     candidate,
@@ -250,5 +258,34 @@ export async function resolveTarget(
     identity: canonical([pin, url, spec]),
   };
 }
-if (process.argv[1] === import.meta.filename)
-  createVerifier(credentials, resolveTarget, check).listen(8443);
+if (process.argv[1] === import.meta.filename) {
+  const stopping = new AbortController();
+  const active = new Set<Promise<number>>();
+  const server = createVerifier(
+    credentials,
+    resolveTarget,
+    async (target, body) => {
+      const job = check(target, body, inspectDeployment, stopping.signal);
+      active.add(job);
+      try {
+        return await job;
+      } finally {
+        active.delete(job);
+      }
+    },
+  ).listen(8443);
+
+  async function stop(exitCode: number) {
+    if (stopping.signal.aborted) return;
+    server.close();
+    server.closeAllConnections();
+    stopping.abort();
+    await Promise.allSettled(active);
+    await Promise.all([...states.values()].map(close));
+    states.clear();
+    process.exitCode = exitCode;
+  }
+
+  process.on("SIGTERM", () => void stop(0));
+  process.on("SIGINT", () => void stop(130));
+}

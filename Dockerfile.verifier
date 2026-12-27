@@ -9,12 +9,15 @@ COPY config/gantrypolicy-spec.schema.json /config/gantrypolicy-spec.schema.json
 RUN --network=none npm test && npm prune --offline --omit=dev --no-audit --no-fund
 
 FROM browser AS ci-runtime-tests
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tini \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 ENV HOME=/tmp
 USER 10001:10001
-ENTRYPOINT ["node","dist/server.js"]
+ENTRYPOINT ["/usr/bin/tini","--","node","dist/server.js"]
 
 FROM ci-runtime-tests AS runtime
 RUN --network=none node --input-type=module -e "import {chromium} from 'playwright-core'; import './dist/server.js'; const browser=await chromium.launch(); await browser.close()"

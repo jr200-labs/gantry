@@ -10,6 +10,9 @@ async function launch(signal: AbortSignal) {
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH,
     timeout: 25000,
+    // The verifier owns SIGINT/SIGTERM and waits for browser cleanup.
+    handleSIGINT: false,
+    handleSIGTERM: false,
   });
   if (signal.aborted) {
     await browser.close();
@@ -150,7 +153,10 @@ export async function browsers(
   if (!checks.length) return;
   const borrowed = state?.session?.browser;
   const browser = borrowed ?? (await launch(signal));
-  const abort = () => void browser.close().catch(() => {});
+  let closing: Promise<void> | undefined;
+  const close = () => (closing ??= browser.close());
+  // Interrupt outstanding Playwright calls, then await this same close in finally.
+  const abort = () => void close().catch(() => {});
   signal.addEventListener("abort", abort, { once: true });
   let retain = false;
   try {
@@ -189,6 +195,7 @@ export async function browsers(
     throw e;
   } finally {
     signal.removeEventListener("abort", abort);
-    if (!borrowed && !retain) await browser.close();
+    if (signal.aborted) await close().catch(() => {});
+    else if (!borrowed && !retain) await close();
   }
 }
