@@ -1,0 +1,27 @@
+---
+title: "Gantry"
+title-block-banner: false
+title-block-style: none
+page-layout: full
+---
+
+```{=html}
+<div class="intro">
+<div>
+<h1>Did the update <em>work?</em></h1>
+<p>Gantry checks whether people can still use your app after an update. You choose what it should try, from opening a page to keeping a conversation going.</p>
+<a class="primary" href="example.html">Follow a chat update</a>
+</div>
+<img src="chat.svg" alt="A crane holds an open chat window. A new message has arrived after the update.">
+</div>
+```
+
+::: {.explain}
+## A page can open and still be broken
+
+You update a chat app. Anyone opening it for the first time sees the latest messages. People who already had it open see nothing new until they refresh. How would you spot that?
+
+Gantry can keep a window open through the update and wait for a new message. It can also open a second window to see what a new visitor sees.
+
+[Choose what to check](checks.qmd)
+:::

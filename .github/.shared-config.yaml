@@ -1,4 +1,4 @@
-ref: shared-v0.1.157
+ref: org-channel-2
 workflows:
   - hygiene
   - rust
@@ -6,3 +6,7 @@ workflows:
   - release
   - docker
   - rust-release-image
+  - helm-oci
+  - quarto-docs
+caller-ref: shared-v0.1.171
+docker-use-channel: true

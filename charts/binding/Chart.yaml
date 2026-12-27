@@ -1,0 +1,4 @@
+apiVersion: v2
+name: gantry-binding
+version: 0.1.0
+description: Platform grants for a single namespaced GantryPolicy

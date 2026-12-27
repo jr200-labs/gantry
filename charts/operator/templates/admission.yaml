@@ -1,7 +1,8 @@
 {{- if .Values.enabled }}
 {{- $ns := required "requester namespace required" .Values.requester.namespace }}
 {{- $sa := required "requester account required" .Values.requester.name }}
-{{- $targets := required "explicit targets required" .Values.targets }}
+{{- $targets := .Values.targets }}
+{{- if and (not .Values.discovery) (not $targets) }}{{ fail "explicit targets required" }}{{ end }}
 {{- $allowed := list }}
 {{- range $targets }}
 {{- $namespace := .namespace }}

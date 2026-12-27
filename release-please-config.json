@@ -70,5 +70,7 @@
       "section": "Styles",
       "hidden": true
     }
-  ]
+  ],
+  "draft": true,
+  "force-tag-creation": true
 }

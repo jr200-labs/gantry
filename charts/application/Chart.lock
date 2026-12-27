@@ -1,0 +1,6 @@
+dependencies:
+- name: gantry-lib
+  repository: file://../gantry-lib
+  version: 0.1.0
+digest: sha256:717affa81997485326c0048cb5dac81d5ab45a01415c3b3c3e083f3030811f18
+generated: "2026-12-21T00:56:57.432786952Z"

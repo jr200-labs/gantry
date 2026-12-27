@@ -7,6 +7,9 @@ import type {
 } from "playwright-core";
 import type { Profile } from "./profile.js";
 export interface Target extends Profile {
+  strategy?: string;
+  requireDigest?: boolean;
+  identity?: string;
   rehearsal?: {
     signIn(context: BrowserContext, existing: boolean): Promise<string>;
     prepare(page: Page): Promise<void>;
@@ -19,6 +22,7 @@ export interface Attempt {
   step: "arm" | "verify" | "restore";
 }
 export interface State {
+  identity?: string;
   revision: number;
   candidate: string;
   created: number;

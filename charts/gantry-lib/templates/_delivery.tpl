@@ -13,10 +13,15 @@ type: Recreate
 {{- define "delivery.checks" -}}
 {{- with .Values.deliveryChecks }}
 {{- if .enabled }}
+{{- if not (regexMatch "^([a-f0-9]{64}|disabled)$" (default "" .policy)) }}{{ fail "missing operator policy values" }}{{ end }}
+{{- if not (kindIs "bool" .requireDigest) }}{{ fail "missing image fingerprint mode" }}{{ end }}
 {{- if not (regexMatch "^.+@sha256:[a-f0-9]{64}$" .image) }}{{ fail "pin verification image" }}{{ end }}
-{{- if not (regexMatch "^sha256:[a-f0-9]{64}$" .candidate) }}{{ fail "pin candidate digest" }}{{ end }}
 {{- $image := default $.Values.image $.Values.deliveryImage }}
-{{- if not (hasSuffix (printf "@%s" .candidate) $image) }}{{ fail "candidate must match deployment image" }}{{ end }}
+{{- $candidate := $image }}
+{{- if .requireDigest }}
+{{- if not (regexMatch "^[^@ ]+@sha256:[a-f0-9]{64}$" $image) }}{{ fail "policy requires an image digest" }}{{ end }}
+{{- $candidate = last (splitList "@" $image) }}
+{{- end }}
 {{- range $step := list "arm" "verify" "restore" }}
 ---
 apiVersion: batch/v1
@@ -25,8 +30,11 @@ metadata:
   name: {{ $.Release.Name }}-delivery-{{ $step }}
   annotations:
     helm.sh/hook: {{ index (dict "arm" "pre-upgrade" "verify" "test" "restore" "post-rollback") $step }}
-    helm.sh/hook-delete-policy: {{ ternary "before-hook-creation" "before-hook-creation,hook-succeeded" (eq $step "restore") }}
-    gantry.jr200-labs.github.io/candidate: {{ $.Values.deliveryChecks.candidate | quote }}
+    helm.sh/hook-delete-policy: {{ ternary "before-hook-creation" "before-hook-creation,hook-succeeded" (ne $step "arm") }}
+    gantry.jr200-labs.github.io/candidate: {{ $candidate | quote }}
+    gantry.jr200-labs.github.io/revision: {{ $.Release.Revision | quote }}
+    gantry.jr200-labs.github.io/policy: {{ $.Values.deliveryChecks.policy | quote }}
+    gantry.jr200-labs.github.io/strategy: {{ $.Values.deliveryChecks.strategy | quote }}
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: 270
@@ -57,12 +65,33 @@ spec:
           args:
             - |
               const fs = require("node:fs");
-              const req = require("node:https").request("https://delivery-verifier.delivery-system.svc:8443/{{ $.Release.Namespace }}/{{ $.Release.Name }}", {
+              const https = require("node:https");
+              const url = "https://delivery-verifier.delivery-system.svc:8443/{{ $.Release.Namespace }}/{{ $.Release.Name }}";
+              const body = JSON.stringify({policy:"{{ $.Values.deliveryChecks.policy }}",step:"{{ $step }}", revision:{{ $.Release.Revision }}, candidate:{{ $candidate | toJson }}});
+              const options = {
                 method:"POST",signal:AbortSignal.timeout(210000),headers:{"Content-Type":"application/json"},
                 cert:fs.readFileSync("/check/tls.crt"),key:fs.readFileSync("/check/tls.key"),ca:fs.readFileSync("/check/ca.crt")
-              },res=>{res.resume();if(res.statusCode!==204){console.error("verification returned",res.statusCode);process.exitCode=1}});
-              req.on("error",e=>{console.error(e.message);process.exitCode=1});
-              req.end(JSON.stringify({step:"{{ $step }}", revision:{{ $.Release.Revision }}, candidate:"{{ $.Values.deliveryChecks.candidate }}"}));
+              };
+              function check(attempt = 1) {
+                const req = https.request(url, options, res => {
+                  res.resume();
+                  if (res.statusCode !== 204) {
+                    console.error("verification returned", res.statusCode);
+                    process.exitCode = 1;
+                  }
+                });
+                req.on("error", error => {
+                  // A refused connection never reached the verifier.
+                  if (error.code === "ECONNREFUSED" && attempt < 12) {
+                    setTimeout(() => check(attempt + 1), 1000);
+                    return;
+                  }
+                  console.error(error.message);
+                  process.exitCode = 1;
+                });
+                req.end(body);
+              }
+              check();
           volumeMounts: [{name: check, mountPath: /check, readOnly: true}]
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
       volumes:

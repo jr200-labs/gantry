@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 394" fill="none">
+<defs>
+ <pattern id="dots" width="17" height="17" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r="1.1" fill="#9ec7b4"/></pattern>
+ <pattern id="truss" width="64" height="32" patternUnits="userSpaceOnUse" y="38"><path d="M0 32 32 0l32 32" stroke="#174b44" stroke-width="4"/></pattern>
+</defs>
+<rect x="8" y="8" width="504" height="366" rx="80" fill="url(#dots)"/>
+<g stroke="#103e39" stroke-width="3.5" stroke-linejoin="round">
+<path d="M20 357h480" stroke-linecap="round"/>
+<path d="M88 70 41 340h20l44-270m327 0 47 270h-20L415 70" fill="#8ed3af"/>
+<path d="M29 340h46v16H29zm416 0h46v16h-46z" fill="#103e39"/>
+<rect x="32" y="38" width="456" height="32" rx="3" fill="#c6f4d2"/>
+<rect x="32" y="38" width="456" height="32" rx="3" fill="url(#truss)"/>
+<path d="M236 70v33l-58 44m106-77v33l58 44M236 103h48"/>
+<rect x="215" y="29" width="90" height="50" rx="8" fill="#ffc259"/>
+<path d="M228 43h64m-64 10h64m-64 10h64"/>
+<rect x="128" y="149" width="286" height="174" rx="15" fill="#103e39"/>
+<rect x="119" y="140" width="286" height="174" rx="15" fill="#fff"/>
+<path d="M119 177h286"/>
+<path d="M136 158h1m13 0h1m13 0h1" stroke-width="7" stroke-linecap="round"/>
+</g>
+<g font-family="system-ui,sans-serif" font-size="17" font-weight="550" fill="#103e39">
+<path fill="#e2eee9" d="M160 194h140q12 0 12 12v17q0 12-12 12H160l-13 8v-37q0-12 13-12"/>
+<text x="164" y="221">Where to meet?</text>
+<path fill="#b5edc5" d="M215 249h152q12 0 12 12v37l-13-8H215q-12 0-12-12v-17q0-12 12-12"/>
+<text x="219" y="276">The park!</text>
+<path d="m330 269 5 5 10-12m-3 10 3 3 11-13" stroke="#197656" stroke-width="2.5"/>
+</g>
+<circle cx="397" cy="147" r="33" fill="#15584a" stroke="#f8faf7" stroke-width="6"/>
+<path d="m383 148 10 10 18-22" stroke="white" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

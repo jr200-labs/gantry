@@ -1,3 +1,7 @@
 /target
 
 /bazel-*
+/charts/application/charts/
+
+/docs/_site/
+/docs/.quarto/

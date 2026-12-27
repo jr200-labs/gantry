@@ -2,3 +2,7 @@ apiVersion: v2
 name: application
 version: 0.1.0
 description: Profiled application deployment with dependency-aware health checks
+dependencies:
+  - name: gantry-lib
+    version: 0.1.0
+    repository: file://../gantry-lib
