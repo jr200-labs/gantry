@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.5](https://github.com/jr200-labs/gantry/compare/gantry-v0.2.4...gantry-v0.2.5) (2026-12-27)
+
+
+### Bug Fixes
+
+* **deps:** integrate frozen Gantry dependency updates ([#26](https://github.com/jr200-labs/gantry/issues/26)) ([7da7feb](https://github.com/jr200-labs/gantry/commit/7da7feb9517e7aebd16729f8885d9f95cc123203))
+* **deps:** update mcr.microsoft.com/playwright docker tag to v1.66.1 ([#7](https://github.com/jr200-labs/gantry/issues/7)) ([28c817d](https://github.com/jr200-labs/gantry/commit/28c817deb5ca27857b61ec3bb907018276411090))
+* **verifier:** reap Chromium descendants ([#24](https://github.com/jr200-labs/gantry/issues/24)) ([923100b](https://github.com/jr200-labs/gantry/commit/923100bd10157a145cdd7d08eed8422b885b5d7d))
+
 ## [0.2.4](https://github.com/jr200-labs/gantry/compare/gantry-v0.2.3...gantry-v0.2.4) (2026-12-21)
 
 
