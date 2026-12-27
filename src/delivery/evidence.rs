@@ -1,6 +1,6 @@
 //! Project release settings and observe Git and manually triggered Helm attempts.
 //! Persist only public identity, not values, Helm secrets or failure output.
-use super::{integer, string};
+use super::{integer, sha256_hex, string};
 use crate::kubernetes::{Kubernetes, Resource, Result};
 use serde_json::{Value, json};
 
@@ -151,19 +151,22 @@ pub async fn checked(kube: &Kubernetes, hr: &Value, policy: &Value) -> Result<Va
 }
 
 pub fn fingerprint(policy: &Value) -> String {
-    use sha2::{Digest, Sha256};
     if !policy["metadata"]["deletionTimestamp"].is_null() || !policy["spec"].is_object() {
         return String::new();
     }
     let mut spec = policy["spec"].clone();
     spec.sort_all_objects();
-    format!("{:x}", Sha256::digest(spec.to_string().as_bytes()))
+    sha256_hex(spec.to_string().as_bytes())
 }
 
 #[test]
 fn policy_identity_excludes_metadata_and_tracks_checks() {
     let mut p = json!({"spec":{"verification":{"checks":[{"http":{"path":"/readyz"}}]},"strategy":"single-writer"}});
     let key = fingerprint(&p);
+    assert_eq!(
+        key,
+        "16bdc0827ffe320205c538fbe7a40ccd5bbeaa8c5c2efc407f1acbdcbebc8fd0"
+    );
     p["metadata"] = json!({"generation":2});
     assert_eq!(fingerprint(&p), key);
     p["spec"]["verification"]["checks"][0]["http"]["path"] = json!("/live");
