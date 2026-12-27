@@ -14,10 +14,10 @@ reqwest = { version = "0.13.5", default-features = false, features = ["json", "m
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["raw_value"] }
 serde_yaml_ng = "0.10"
-sha2 = "0.10.9"
+sha2 = "0.11.3"
 tar = "0.4.47"
-thiserror = "2.0.21"
-tokio = { version = "1.54.2", features = ["fs", "macros", "net", "rt-multi-thread","process", "rt", "signal", "time"] }
+thiserror = "2.0.24"
+tokio = { version = "1.55.0", features = ["fs", "macros", "net", "rt-multi-thread","process", "rt", "signal", "time"] }
 tokio-util = { version = "0.7.20", features = ["rt"] }
 tracing = "0.1.45"
 zeroize = "1.9.2"

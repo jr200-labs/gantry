@@ -2,6 +2,7 @@
   "compilerOptions": {
     "target": "ES2022",
     "module": "NodeNext",
+    "types": ["node"],
     "strict": true,
     "outDir": "dist",
     "noEmitOnError": true,
